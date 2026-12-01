@@ -223,7 +223,7 @@ func TestLessonServiceLifecycle(t *testing.T) {
 	tests := []struct {
 		name   string
 		status domain.LessonStatus
-		action func(*LessonService, int64) (domain.Lesson, error)
+		action func(*LessonService, context.Context, int64) (domain.Lesson, error)
 		want   domain.LessonStatus
 	}{
 		{
@@ -259,7 +259,7 @@ func TestLessonServiceLifecycle(t *testing.T) {
 			repo := &lessonRepositoryStub{lesson: lesson}
 			service := NewLessonService(repo)
 
-			got, err := tt.action(service, lesson.ID)
+			got, err := tt.action(service, context.Background(), lesson.ID)
 			if err != nil {
 				t.Fatalf("lifecycle action error = %v", err)
 			}
