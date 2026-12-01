@@ -19,14 +19,41 @@ func writeEnvFile(t *testing.T, content string) {
 
 func clearConfigEnv(t *testing.T) {
 	t.Helper()
-	for _, key := range []string{
+
+	keys := []string{
 		"TELEGRAM_BOT_TOKEN",
 		"ADMIN_TELEGRAM_ID",
 		"DATABASE_URL",
 		"TIME_ZONE",
-	} {
-		t.Setenv(key, "")
 	}
+
+	type previousValue struct {
+		value   string
+		present bool
+	}
+	previous := make(map[string]previousValue, len(keys))
+
+	for _, key := range keys {
+		value, present := os.LookupEnv(key)
+		previous[key] = previousValue{value: value, present: present}
+		if err := os.Unsetenv(key); err != nil {
+			t.Fatalf("unset environment variable %s: %v", key, err)
+		}
+	}
+
+	t.Cleanup(func() {
+		for key, old := range previous {
+			var err error
+			if old.present {
+				err = os.Setenv(key, old.value)
+			} else {
+				err = os.Unsetenv(key)
+			}
+			if err != nil {
+				t.Errorf("restore environment variable %s: %v", key, err)
+			}
+		}
+	})
 }
 
 func TestLoadConfig(t *testing.T) {
