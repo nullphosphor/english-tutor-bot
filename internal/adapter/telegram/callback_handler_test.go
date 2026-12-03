@@ -54,6 +54,26 @@ func registerCallbackHandlerForTest(
 	)
 }
 
+func registerCallbackHandlerWithHomeworkForTest(
+	bot *Bot,
+	studentService *service.StudentService,
+	homeworkService *service.HomeworkService,
+	adminID int64,
+) {
+	bot.CallbackHandler(
+		context.Background(),
+		nil, // lessonCreationManager
+		nil, // lessonService
+		studentService,
+		nil, // studentInviteService
+		nil, // inviteManager
+		nil, // homeworkCreationManager
+		homeworkService,
+		config.Config{},
+		adminID,
+	)
+}
+
 func TestCallbackHandlerAdminMainMenu(t *testing.T) {
 	bot, calls := newTelegramTestBot(t)
 
@@ -979,3 +999,282 @@ func TestCallbackHandlerActiveStudentUnknownOperation(t *testing.T) {
 		t.Errorf("unexpected message: got %q, want %q", message, want)
 	}
 }
+
+type callbackHomeworkRepositoryStub struct {
+	homeworks              []domain.Homework
+	getHomeworksCalls      int
+	gotStudentID           int64
+	getHomeworksErr        error
+}
+
+func (s *callbackHomeworkRepositoryStub) CreateHomework(
+	_ context.Context,
+	homework domain.Homework,
+) (domain.Homework, error) {
+	return homework, nil
+}
+
+func (s *callbackHomeworkRepositoryStub) GetHomeworkByID(
+	_ context.Context,
+	_ int64,
+) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrNotFound
+}
+
+func (s *callbackHomeworkRepositoryStub) GetHomeworksByStudentID(
+	_ context.Context,
+	studentID int64,
+) ([]domain.Homework, error) {
+	s.getHomeworksCalls++
+	s.gotStudentID = studentID
+	return s.homeworks, s.getHomeworksErr
+}
+
+func (s *callbackHomeworkRepositoryStub) UpdateHomework(
+	_ context.Context,
+	homework domain.Homework,
+) (domain.Homework, error) {
+	return homework, nil
+}
+
+func (s *callbackHomeworkRepositoryStub) DeleteHomework(
+	_ context.Context,
+	_ int64,
+	_ int64,
+) error {
+	return nil
+}
+
+func TestCallbackHandlerAdminManageHomeworkShowsStudents(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+
+	studentRepo := &callbackStudentRepositoryStub{
+		students: []domain.Student{
+			{
+				ID:         11,
+				TelegramID: 10011,
+				Name:       "Alice",
+				IsActive:   true,
+			},
+			{
+				ID:         12,
+				TelegramID: 10012,
+				Name:       "Bob",
+				IsActive:   true,
+			},
+		},
+	}
+	studentService := service.NewStudentService(studentRepo)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(adminID, "Teacher", "manage_homework")
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+
+	if studentRepo.getStudentsCalls != 1 {
+		t.Fatalf("GetStudents calls = %d, want 1", studentRepo.getStudentsCalls)
+	}
+	if !studentRepo.gotStudentsActive {
+		t.Error("GetStudents active = false, want true")
+	}
+
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+	if got[1].method != "editMessageText" {
+		t.Errorf("second API method = %q, want editMessageText", got[1].method)
+	}
+
+	message := sentText(t, got[1])
+	for _, want := range []string{
+		"Here are your students",
+		"Student ID: 11",
+		"Student name: Alice",
+		"Student ID: 12",
+		"Student name: Bob",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to contain %q", message, want)
+		}
+	}
+	if _, ok := got[1].params["reply_markup"]; !ok {
+		t.Error("manage homework response does not contain inline keyboard")
+	}
+}
+
+func TestCallbackHandlerAdminManageHomeworkReturnsRepositoryError(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+
+	repositoryErr := errors.New("database connection failed")
+	studentRepo := &callbackStudentRepositoryStub{
+		getStudentsErr: repositoryErr,
+	}
+	studentService := service.NewStudentService(studentRepo)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(adminID, "Teacher", "manage_homework")
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if !errors.Is(err, repositoryErr) {
+		t.Errorf("error = %v, want wrapped repository error", err)
+	}
+
+	if studentRepo.getStudentsCalls != 1 {
+		t.Fatalf("GetStudents calls = %d, want 1", studentRepo.getStudentsCalls)
+	}
+	if !studentRepo.gotStudentsActive {
+		t.Error("GetStudents active = false, want true")
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if got[0].method != "answerCallbackQuery" {
+		t.Errorf("API method = %q, want answerCallbackQuery", got[0].method)
+	}
+}
+
+func TestCallbackHandlerActiveStudentMyHomework(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentTelegramID int64 = 206
+	const studentID int64 = 55
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{
+			student: domain.Student{
+				ID:         studentID,
+				TelegramID: studentTelegramID,
+				Name:       "Alice",
+				IsActive:   true,
+			},
+		},
+	)
+	homeworkRepo := &callbackHomeworkRepositoryStub{
+		homeworks: []domain.Homework{
+			{
+				ID:          91,
+				StudentID:   studentID,
+				Title:       "Fractions",
+				Description: "Solve the exercises",
+			},
+		},
+	}
+	homeworkService := service.NewHomeworkService(homeworkRepo)
+
+	registerCallbackHandlerWithHomeworkForTest(
+		bot,
+		studentService,
+		homeworkService,
+		adminID,
+	)
+
+	update := newCallbackUpdate(studentTelegramID, "Alice", "my_homework")
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+
+	if homeworkRepo.getHomeworksCalls != 1 {
+		t.Fatalf("GetHomeworksByStudentID calls = %d, want 1", homeworkRepo.getHomeworksCalls)
+	}
+	if homeworkRepo.gotStudentID != studentID {
+		t.Errorf("student ID = %d, want %d", homeworkRepo.gotStudentID, studentID)
+	}
+
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+	if got[1].method != "editMessageText" {
+		t.Errorf("second API method = %q, want editMessageText", got[1].method)
+	}
+
+	message := sentText(t, got[1])
+	for _, want := range []string{
+		"Here are your homework assignments",
+		"Title: Fractions",
+		"Description: Solve the exercises",
+		"Deadline: Not specified",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to contain %q", message, want)
+		}
+	}
+	if _, ok := got[1].params["reply_markup"]; !ok {
+		t.Error("student homework response does not contain inline keyboard")
+	}
+}
+
+func TestCallbackHandlerActiveStudentMyHomeworkReturnsRepositoryError(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentTelegramID int64 = 207
+	const studentID int64 = 56
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{
+			student: domain.Student{
+				ID:         studentID,
+				TelegramID: studentTelegramID,
+				Name:       "Bob",
+				IsActive:   true,
+			},
+		},
+	)
+	repositoryErr := errors.New("database connection failed")
+	homeworkRepo := &callbackHomeworkRepositoryStub{
+		getHomeworksErr: repositoryErr,
+	}
+	homeworkService := service.NewHomeworkService(homeworkRepo)
+
+	registerCallbackHandlerWithHomeworkForTest(
+		bot,
+		studentService,
+		homeworkService,
+		adminID,
+	)
+
+	update := newCallbackUpdate(studentTelegramID, "Bob", "my_homework")
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if !errors.Is(err, repositoryErr) {
+		t.Errorf("error = %v, want wrapped repository error", err)
+	}
+
+	if homeworkRepo.getHomeworksCalls != 1 {
+		t.Fatalf("GetHomeworksByStudentID calls = %d, want 1", homeworkRepo.getHomeworksCalls)
+	}
+	if homeworkRepo.gotStudentID != studentID {
+		t.Errorf("student ID = %d, want %d", homeworkRepo.gotStudentID, studentID)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if got[0].method != "answerCallbackQuery" {
+		t.Errorf("API method = %q, want answerCallbackQuery", got[0].method)
+	}
+}
+
