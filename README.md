@@ -1,1 +1,350 @@
-# english-tutor-bot
+# English Tutor Bot
+
+[![Go CI](https://github.com/nullphosphor/english-tutor-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/nullphosphor/english-tutor-bot/actions/workflows/ci.yml)
+
+A Telegram bot designed to help English tutors manage students, schedule lessons, and assign homework.
+
+The project provides separate interfaces for tutors and students, with PostgreSQL as the persistent storage layer. It can be run locally or deployed using Docker Compose.
+
+## Features
+
+### Tutor
+
+- **Student management** — view active and inactive students, activate or deactivate accounts.
+- **Student invitations** — generate registration links with a 24-hour expiration period.
+- **Registration approval** — review and approve or reject incoming student registration requests.
+- **Lesson scheduling** — create lessons with a date, time, meeting platform, and meeting URL.
+- **Lesson lifecycle management** — start, finish, and cancel scheduled lessons.
+- **Daily schedule** — view lessons scheduled for the current day and track their duration.
+- **Homework management** — assign homework, set optional deadlines, edit assignments, and delete them.
+
+### Student
+
+- **Registration** — join the bot through an invitation link and wait for tutor approval.
+- **Upcoming lessons** — view scheduled lessons and meeting details.
+- **Homework** — view assigned homework and its deadlines.
+
+## Tech Stack
+
+| Component | Technology |
+|---|---|
+| Language | Go 1.27.3 |
+| Telegram API | Telebot v4 |
+| Database | PostgreSQL 19 |
+| PostgreSQL driver | pgx v5 |
+| Configuration | godotenv |
+| Database migrations | golang-migrate |
+| Containerization | Docker, Docker Compose |
+| CI | GitHub Actions |
+
+## Architecture
+
+The project separates application logic, domain models, infrastructure adapters, and Telegram handlers.
+
+```text
+.
+├── cmd/
+│   └── bot/
+│       ├── main.go
+│       └── Dockerfile
+│
+├── internal/
+│   ├── adapter/
+│   │   ├── postgres/
+│   │   └── telegram/
+│   │
+│   ├── app/
+│   ├── config/
+│   ├── domain/
+│   └── service/
+│
+├── migrations/
+├── .github/
+│   └── workflows/
+│       └── ci.yml
+│
+├── docker-compose.yaml
+├── Makefile
+├── go.mod
+└── README.md
+```
+
+### Main packages
+
+- `cmd/bot` — application entry point.
+- `internal/app` — application initialization, dependency wiring, and graceful shutdown.
+- `internal/domain` — domain models, validation, and business rules.
+- `internal/service` — application-level business logic.
+- `internal/adapter/telegram` — Telegram commands, callbacks, menus, and conversation flows.
+- `internal/adapter/postgres` — PostgreSQL repositories and connection pool.
+- `internal/config` — environment configuration.
+- `migrations` — sequential database migrations.
+
+Each deployment is configured for one tutor account and its own PostgreSQL database.
+
+## Getting Started
+
+### Prerequisites
+
+For a local Go installation:
+
+- Go 1.27.3 or compatible version.
+- PostgreSQL.
+- golang-migrate CLI.
+- A Telegram bot token from [@BotFather](https://t.me/BotFather).
+
+For Docker deployment:
+
+- Docker Engine.
+- Docker Compose.
+
+### 1. Clone the repository
+
+```bash
+git clone https://github.com/nullphosphor/english-tutor-bot.git
+cd english-tutor-bot
+```
+
+### 2. Configure environment variables
+
+Create your local environment file:
+
+```bash
+cp .env.example .env
+```
+
+Configure the variables:
+
+```env
+TELEGRAM_BOT_TOKEN=your_telegram_bot_token
+ADMIN_TELEGRAM_ID=your_telegram_user_id
+
+DATABASE_URL=postgres://english_tutor:your_password@localhost:5432/english_tutor?sslmode=disable
+
+TIME_ZONE=Europe/Moscow
+
+POSTGRES_USER=english_tutor
+POSTGRES_PASSWORD=your_secure_password
+POSTGRES_DB=english_tutor
+```
+
+| Variable | Description |
+|---|---|
+| `TELEGRAM_BOT_TOKEN` | Telegram bot token obtained from BotFather. |
+| `ADMIN_TELEGRAM_ID` | Telegram user ID of the tutor/administrator. |
+| `DATABASE_URL` | PostgreSQL connection string used when running the application directly. |
+| `TIME_ZONE` | IANA time zone used for lesson dates and deadlines. Defaults to `UTC`. |
+| `POSTGRES_USER` | PostgreSQL username for Docker Compose. Defaults to `english_tutor`. |
+| `POSTGRES_PASSWORD` | PostgreSQL password. Required by Docker Compose. |
+| `POSTGRES_DB` | PostgreSQL database name. Defaults to `english_tutor`. |
+
+Generate a strong PostgreSQL password with:
+
+```bash
+openssl rand -hex 32
+```
+
+**Important:** Never commit your `.env` file or expose your Telegram bot token or database credentials.
+
+### 3. Run with Docker Compose
+
+Docker Compose is the recommended way to start the application.
+
+```bash
+docker compose up --build -d
+```
+
+The deployment starts three services:
+
+1. **PostgreSQL** — initializes the database and keeps its data in a named Docker volume.
+2. **Migrate** — waits for PostgreSQL to become healthy and applies database migrations.
+3. **Bot** — starts after successful migrations.
+
+Check the running services:
+
+```bash
+docker compose ps
+```
+
+View bot logs:
+
+```bash
+docker compose logs -f bot
+```
+
+Stop the application:
+
+```bash
+docker compose down
+```
+
+The PostgreSQL data volume is preserved when using `docker compose down`.
+
+To remove the containers and the database volume as well:
+
+```bash
+docker compose down -v
+```
+
+**Warning:** `docker compose down -v` permanently removes the database volume and its stored data.
+
+### 4. Run locally without Docker
+
+Start PostgreSQL and create the application database.
+
+Configure `DATABASE_URL` in `.env` to point to your local PostgreSQL instance.
+
+Apply migrations:
+
+```bash
+make migrate-up
+```
+
+Run the application:
+
+```bash
+go run ./cmd/bot
+```
+
+The application will load its configuration, initialize the PostgreSQL connection pool, register Telegram handlers, and start polling for updates.
+
+## Telegram Commands
+
+| Command | Access | Description |
+|---|---|---|
+| `/start` | Everyone | Open the appropriate menu based on the user's role. |
+| `/create_invite <student name>` | Tutor | Generate a student registration invitation. |
+| `/create_lesson` | Tutor | Start creating a lesson. |
+| `/create_homework` | Tutor | Start assigning homework. |
+| `/today` | Tutor | Display today's scheduled lessons. |
+
+Most other operations are available through inline keyboard menus.
+
+## Lesson Workflow
+
+When creating a lesson, the tutor provides:
+
+1. Student's Telegram ID.
+2. Lesson date and time.
+3. Meeting platform.
+4. Meeting URL.
+5. Confirmation.
+
+Supported meeting platforms:
+
+- Zoom
+- Google Meet
+- Yandex Telemost
+
+Lesson dates use the following format:
+
+```text
+DD-MM-YYYY HH:MM
+```
+
+The configured `TIME_ZONE` is used when interpreting and displaying dates.
+
+Lessons have the following lifecycle statuses:
+
+```text
+scheduled
+    |
+    v
+in_progress
+    |
+    v
+completed
+```
+
+A scheduled or in-progress lesson can also be cancelled.
+
+## Student Registration Workflow
+
+1. The tutor creates an invitation for a student.
+2. The bot generates a registration link that expires after 24 hours.
+3. The student opens the link and submits a registration request.
+4. The tutor receives the request in Telegram.
+5. The tutor approves or rejects the request.
+6. Once approved, the student receives access to their personal menu.
+
+Invitation tokens are stored as SHA-256 hashes rather than as plaintext tokens.
+
+## Database Migrations
+
+Database schema changes are managed with `golang-migrate`.
+
+Apply all pending migrations:
+
+```bash
+make migrate-up
+```
+
+Roll back the most recent migration:
+
+```bash
+make migrate-down
+```
+
+Roll back multiple migrations:
+
+```bash
+make migrate-down STEPS=2
+```
+
+Check the current migration version:
+
+```bash
+make migrate-version
+```
+
+Create a new migration:
+
+```bash
+make migrate-create name=your_migration_name
+```
+
+## Testing
+
+Run the test suite:
+
+```bash
+go test ./...
+```
+
+Run static analysis:
+
+```bash
+go vet ./...
+```
+
+Build the application:
+
+```bash
+go build ./...
+```
+
+PostgreSQL repository integration tests use the `TEST_DATABASE_URL` environment variable.
+
+When it is not configured, those integration tests are skipped.
+
+**Important:** Integration tests drop and recreate this application's database tables. Always use a dedicated test database. Never point `TEST_DATABASE_URL` at a database containing data you need to keep.
+
+GitHub Actions runs tests, `go vet`, and the build for pushes and pull requests. Its workflow provisions a separate PostgreSQL service for integration tests.
+
+## Deployment
+
+For continuous operation, deploy the application on an always-on Linux server or VPS with Docker Engine and Docker Compose installed.
+
+The Compose configuration includes:
+
+- PostgreSQL health checks.
+- Automatic database migrations before bot startup.
+- Persistent PostgreSQL storage.
+- Container restart policies.
+- Graceful bot shutdown.
+
+The application can also be stopped and restarted without manually managing the database migration process.
+
+## License
+
+No license has been specified yet.
