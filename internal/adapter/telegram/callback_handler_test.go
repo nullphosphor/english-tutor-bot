@@ -494,7 +494,6 @@ func TestCallbackHandlerAdminDeactivatesStudent(t *testing.T) {
 	}
 }
 
-
 func TestCallbackHandlerAdminActivatesStudent(t *testing.T) {
 	bot, calls := newTelegramTestBot(t)
 
