@@ -166,8 +166,8 @@ func TestBuildAdminStudentHomeworkMessage(t *testing.T) {
 			Description: "Complete the third unit",
 		},
 	})
-	for _, want := range []string{"Here are your homework assignments", "Title: Unit 3", "Student"} {
-		if !strings.Contains(message, want) && want != "Student" {
+	for _, want := range []string{"Here are your homework assignments", "Title: Unit 3"} {
+		if !strings.Contains(message, want) {
 			t.Errorf("buildAdminStudentHomeworkMessage() = %q, want it to contain %q", message, want)
 		}
 	}
