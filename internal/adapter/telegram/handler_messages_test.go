@@ -1,0 +1,203 @@
+package telegram
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nullphosphor/english-tutor-bot/internal/config"
+	"github.com/nullphosphor/english-tutor-bot/internal/domain"
+)
+
+func testTelegramConfig() config.Config {
+	return config.Config{TimeZone: time.UTC}
+}
+
+func TestBuildLessonsMessageEmpty(t *testing.T) {
+	message, menu := buildLessonsMessage(nil, testTelegramConfig())
+
+	const want = "Enjoy your day off! :) You don't have any lessons today"
+	if message != want {
+		t.Fatalf("buildLessonsMessage() = %q, want %q", message, want)
+	}
+	if menu == nil {
+		t.Fatal("buildLessonsMessage() returned a nil menu")
+	}
+}
+
+func TestBuildLessonsMessageIncludesLessonDetailsAndDuration(t *testing.T) {
+	startedAt := time.Date(2027, time.January, 10, 10, 0, 0, 0, time.UTC)
+	finishedAt := startedAt.Add(45 * time.Minute)
+	lesson := domain.Lesson{
+		ID:         17,
+		StudentID:  42,
+		DateTime:   time.Date(2027, time.January, 10, 10, 0, 0, 0, time.UTC),
+		StartedAt:  &startedAt,
+		FinishedAt: &finishedAt,
+		Platform:   "Zoom",
+		URL:        "https://zoom.us/j/test",
+		Status:     domain.LessonStatusCompleted,
+	}
+
+	message, menu := buildLessonsMessage([]domain.Lesson{lesson}, testTelegramConfig())
+
+	for _, want := range []string{
+		"Student ID: 42",
+		"Date: 10-01-2027 10:00",
+		"Duration: 45m0s",
+		"Platform: Zoom",
+		"URL: https://zoom.us/j/test",
+		"Status: completed",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildLessonsMessage() = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("buildLessonsMessage() returned a nil menu")
+	}
+}
+
+func TestBuildStudentsMessages(t *testing.T) {
+	active := []domain.Student{
+		{ID: 1, TelegramID: 10001, Name: "Alice", IsActive: true},
+	}
+	message, menu := buildStudentsMessage(active)
+	for _, want := range []string{"Here are your active students", "Student ID: 1", "Telegram ID: 10001", "Student name: Alice", "Active: true"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildStudentsMessage() = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("buildStudentsMessage() returned a nil menu")
+	}
+
+	inactive := []domain.Student{
+		{ID: 2, TelegramID: 10002, Name: "Bob", IsActive: false},
+	}
+	message, menu = buildStudentsActivateMessage(inactive)
+	for _, want := range []string{"Here are your inactive students", "Student ID: 2", "Telegram ID: 10002", "Student name: Bob", "Active: false"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildStudentsActivateMessage() = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("buildStudentsActivateMessage() returned a nil menu")
+	}
+}
+
+func TestBuildStudentLessonsMessageEmptyAndPopulated(t *testing.T) {
+	cfg := testTelegramConfig()
+
+	message, menu := buildStudentLessonsMessage(0, nil, cfg)
+	for _, want := range []string{"My lessons", "Total lessons: 0", "Upcoming lessons", "You don't have any upcoming lessons"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildStudentLessonsMessage(empty) = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("buildStudentLessonsMessage() returned a nil menu")
+	}
+
+	lesson := domain.Lesson{
+		DateTime: time.Date(2027, time.February, 5, 14, 30, 0, 0, time.UTC),
+		Platform: "Google Meet",
+		URL:      "https://meet.google.com/test-room",
+	}
+	message, _ = buildStudentLessonsMessage(3, []domain.Lesson{lesson}, cfg)
+	for _, want := range []string{"Total lessons: 3", "Date: 05-02-2027 14:30", "Platform: Google Meet", "URL: https://meet.google.com/test-room"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildStudentLessonsMessage(populated) = %q, want it to contain %q", message, want)
+		}
+	}
+}
+
+func TestBuildStudentHomeworkMessage(t *testing.T) {
+	cfg := testTelegramConfig()
+
+	message, menu := buildStudentHomeworkMessage(cfg, nil, "Back", "main_menu")
+	if message != "You don't have any homework yet." {
+		t.Fatalf("buildStudentHomeworkMessage(empty) = %q, unexpected message", message)
+	}
+	if menu == nil {
+		t.Fatal("buildStudentHomeworkMessage() returned a nil menu")
+	}
+
+	dueAt := time.Date(2027, time.March, 1, 16, 0, 0, 0, time.UTC)
+	homeworks := []domain.Homework{
+		{Title: "Unit 1", Description: "Complete the first unit", DueAt: &dueAt},
+		{Title: "Unit 2", Description: "Complete the second unit"},
+	}
+	message, menu = buildStudentHomeworkMessage(cfg, homeworks, "Back", "main_menu")
+	for _, want := range []string{
+		"Here are your homework assignments",
+		"Title: Unit 1",
+		"Description: Complete the first unit",
+		"Deadline: 01-03-2027 16:00",
+		"Title: Unit 2",
+		"Deadline: Not specified",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildStudentHomeworkMessage() = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("buildStudentHomeworkMessage() returned a nil menu")
+	}
+}
+
+func TestBuildAdminStudentHomeworkMessage(t *testing.T) {
+	cfg := testTelegramConfig()
+
+	message, menu := buildAdminStudentHomeworkMessage(cfg, nil)
+	if message != "This student doesn't have any homework yet." {
+		t.Fatalf("buildAdminStudentHomeworkMessage(empty) = %q, unexpected message", message)
+	}
+	if menu == nil {
+		t.Fatal("buildAdminStudentHomeworkMessage(empty) returned a nil menu")
+	}
+
+	message, menu = buildAdminStudentHomeworkMessage(cfg, []domain.Homework{
+		{
+			ID:          7,
+			StudentID:   42,
+			Version:     3,
+			Title:       "Unit 3",
+			Description: "Complete the third unit",
+		},
+	})
+	for _, want := range []string{"Here are your homework assignments", "Title: Unit 3"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildAdminStudentHomeworkMessage() = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("buildAdminStudentHomeworkMessage() returned a nil menu")
+	}
+}
+
+func TestBuildAdminHomeworkEditMenu(t *testing.T) {
+	dueAt := time.Date(2027, time.April, 2, 9, 15, 0, 0, time.UTC)
+	state := HomeworkCreationState{
+		StudentID:   42,
+		Title:       "Unit 4",
+		Description: "Complete the fourth unit",
+		DueAt:       &dueAt,
+		IsEditing:   true,
+	}
+
+	message, menu := buildAdminHomeworkEditMenu(testTelegramConfig(), state)
+	for _, want := range []string{
+		"Edit homework",
+		"Title: Unit 4",
+		"Description: Complete the fourth unit",
+		"Deadline: 02-04-2027 09:15",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("buildAdminHomeworkEditMenu() = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("buildAdminHomeworkEditMenu() returned a nil menu")
+	}
+}
