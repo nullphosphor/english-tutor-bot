@@ -22,31 +22,36 @@ func LoadConfig() (Config, error) {
 	var config Config
 
 	if err := godotenv.Load(".env"); err != nil {
-		return Config{}, fmt.Errorf("cannot load config: %w", err)
+		if !errors.Is(err, os.ErrNotExist) {
+			return Config{}, fmt.Errorf("cannot load config: %w", err)
+		}
 	}
 
-	botToken := os.Getenv("TELEGRAM_BOT_TOKEN")
-	if strings.TrimSpace(botToken) == "" {
+	botToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
+	if botToken == "" {
 		return Config{}, errors.New("empty bot token")
 	}
 
-	id := os.Getenv("ADMIN_TELEGRAM_ID")
-	if strings.TrimSpace(id) == "" {
-		return Config{}, errors.New("empty adminTelegramID")
-
+	id := strings.TrimSpace(os.Getenv("ADMIN_TELEGRAM_ID"))
+	if id == "" {
+		return Config{}, errors.New("empty admin telegram ID")
 	}
 
-	telegramAdminID, err := strconv.ParseInt(id, 10, 64)
+	adminTelegramID, err := strconv.ParseInt(id, 10, 64)
 	if err != nil {
 		return Config{}, fmt.Errorf("parse id: %w", err)
 	}
 
-	databaseURL := os.Getenv("DATABASE_URL")
-	if strings.TrimSpace(databaseURL) == "" {
-		return Config{}, errors.New("empty databaseURL")
+	if adminTelegramID <= 0 {
+		return Config{}, errors.New("admin telegram ID must be more than zero")
 	}
 
-	tz := os.Getenv("TIME_ZONE")
+	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
+	if databaseURL == "" {
+		return Config{}, errors.New("empty database url")
+	}
+
+	tz := strings.TrimSpace(os.Getenv("TIME_ZONE"))
 	if tz == "" {
 		tz = "UTC"
 	}
@@ -58,7 +63,7 @@ func LoadConfig() (Config, error) {
 
 	config.TimeZone = zone
 	config.Token = botToken
-	config.AdminTelegramID = telegramAdminID
+	config.AdminTelegramID = adminTelegramID
 	config.DatabaseURL = databaseURL
 
 	return config, nil

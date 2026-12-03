@@ -17,6 +17,11 @@ func NewPool(
 ) (*Pool, error) {
 	pool, err := pgxpool.New(ctx, databaseURL)
 
+	// Uncomment if you don't have a vpn connection
+	// if err := pool.Ping(ctx); err != nil {
+	// 	return nil, fmt.Errorf("ping pool: %w", err)
+	// }
+
 	if err != nil {
 		return nil, fmt.Errorf("create pool: %w", err)
 	}
