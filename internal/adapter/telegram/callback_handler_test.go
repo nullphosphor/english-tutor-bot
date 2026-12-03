@@ -1,0 +1,493 @@
+package telegram
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/nullphosphor/english-tutor-bot/internal/config"
+	"github.com/nullphosphor/english-tutor-bot/internal/domain"
+	"github.com/nullphosphor/english-tutor-bot/internal/service"
+	tele "gopkg.in/telebot.v4"
+)
+
+func newCallbackUpdate(
+	telegramID int64,
+	firstName string,
+	data string,
+) tele.Update {
+	return tele.Update{
+		Callback: &tele.Callback{
+			ID: "test-callback-id",
+			Sender: &tele.User{
+				ID:        telegramID,
+				FirstName: firstName,
+			},
+			Message: &tele.Message{
+				ID: 1,
+				Chat: &tele.Chat{
+					ID: telegramID,
+				},
+			},
+			Data: "\f" + data,
+		},
+	}
+}
+
+func registerCallbackHandlerForTest(
+	bot *Bot,
+	studentService *service.StudentService,
+	adminID int64,
+) {
+	bot.CallbackHandler(
+		context.Background(),
+		nil, // lessonCreationManager
+		nil, // lessonService
+		studentService,
+		nil, // studentInviteService
+		nil, // inviteManager
+		nil, // homeworkCreationManager
+		nil, // homeworkService
+		config.Config{},
+		adminID,
+	)
+}
+
+func TestCallbackHandlerAdminMainMenu(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+
+	registerCallbackHandlerForTest(bot, nil, adminID)
+
+	update := newCallbackUpdate(
+		adminID,
+		"Teacher",
+		"main_menu",
+	)
+
+	err := bot.Trigger(
+		tele.OnCallback,
+		tele.NewContext(bot.Bot, update),
+	)
+	if err != nil {
+		t.Fatalf("trigger admin callback: %v", err)
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+
+	if got[0].method != "answerCallbackQuery" {
+		t.Errorf(
+			"first API method = %q, want answerCallbackQuery",
+			got[0].method,
+		)
+	}
+
+	if got[1].method != "editMessageText" {
+		t.Errorf(
+			"second API method = %q, want editMessageText",
+			got[1].method,
+		)
+	}
+
+	want := "Welcome, Teacher! Choose an action."
+
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("message = %q, want %q", message, want)
+	}
+
+	if _, ok := got[1].params["reply_markup"]; !ok {
+		t.Error("admin menu does not contain inline keyboard")
+	}
+}
+
+func TestCallbackHandlerActiveStudentMainMenu(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentTelegramID int64 = 200
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{
+			student: domain.Student{
+				ID:         5,
+				TelegramID: studentTelegramID,
+				Name:       "Alice",
+				IsActive:   true,
+			},
+		},
+	)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(studentTelegramID, "Alice", "main_menu")
+
+	err := bot.Trigger(
+		tele.OnCallback,
+		tele.NewContext(bot.Bot, update),
+	)
+	if err != nil {
+		t.Fatalf("trigger student callback: %v", err)
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+
+	if got[0].method != "answerCallbackQuery" {
+		t.Errorf("first method = %q", got[0].method)
+	}
+
+	if got[1].method != "editMessageText" {
+		t.Errorf("second method = %q", got[1].method)
+	}
+
+	const want = "Hello, Alice. Choose an action"
+
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("message = %q, want %q", message, want)
+	}
+
+	if _, ok := got[1].params["reply_markup"]; !ok {
+		t.Error("student menu does not contain inline keyboard")
+	}
+}
+
+func TestCallbackHandlerUnknownStudentDenied(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentTelegramID int64 = 202
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{
+			err: domain.ErrNotFound,
+		},
+	)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(studentTelegramID, "Unknown", "main_menu")
+
+	err := bot.Trigger(
+		tele.OnCallback,
+		tele.NewContext(bot.Bot, update),
+	)
+	if err != nil {
+		t.Fatalf("trigger unknown student callback: %v", err)
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+
+	if message := sentText(t, got[1]); !strings.Contains(message, "you are not registered") {
+		t.Errorf("message = %q, want registration instructions", message)
+	}
+}
+
+func TestCallbackHandlerStudentCannotAccessAdminActions(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentTelegramID int64 = 203
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{
+			student: domain.Student{
+				ID:         7,
+				TelegramID: studentTelegramID,
+				Name:       "Alice",
+				IsActive:   true,
+			},
+		},
+	)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(studentTelegramID, "Alice", "students_list")
+
+	err := bot.Trigger(
+		tele.OnCallback,
+		tele.NewContext(bot.Bot, update),
+	)
+	if err != nil {
+		t.Fatalf("trigger unauthorized callback: %v", err)
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+
+	const want = "Unknown operation"
+
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("message = %q, want %q", message, want)
+	}
+}
+
+func TestCallbackHandlerReturnsStudentServiceError(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentTelegramID int64 = 204
+
+	repositoryErr := errors.New("database connection failed")
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{
+			err: repositoryErr,
+		},
+	)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(studentTelegramID, "Alice", "main_menu")
+
+	err := bot.Trigger(
+		tele.OnCallback,
+		tele.NewContext(bot.Bot, update),
+	)
+
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+
+	if !errors.Is(err, repositoryErr) {
+		t.Errorf("error = %v, want wrapped repository error", err)
+	}
+
+	got := calls()
+
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+
+	if got[0].method != "answerCallbackQuery" {
+		t.Errorf("method = %q, want answerCallbackQuery", got[0].method)
+	}
+}
+
+func TestCallbackHandlerInvalidStudentID(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+
+	registerCallbackHandlerForTest(bot, nil, adminID)
+
+	update := newCallbackUpdate(
+		adminID,
+		"Teacher",
+		"student_deactivate|invalid-id",
+	)
+
+	err := bot.Trigger(
+		tele.OnCallback,
+		tele.NewContext(bot.Bot, update),
+	)
+	if err != nil {
+		t.Fatalf("trigger callback: %v", err)
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+
+	const want = "Invalid student ID. Please enter a valid numeric ID."
+
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("message = %q, want %q", message, want)
+	}
+}
+
+func TestCallbackHandlerInactiveStudentDenied(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const studentTelegramID int64 = 201
+
+	student := domain.Student{
+		ID:         6,
+		TelegramID: studentTelegramID,
+		Name:       "Bob",
+		IsActive:   false,
+	}
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{student: student},
+	)
+
+	registerCallbackHandlerForTest(bot, studentService, 100)
+
+	update := newCallbackUpdate(studentTelegramID, "Bob", "main_menu")
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("expected 2 API calls, got %d", len(got))
+	}
+
+	const want = "Your account is inactive. Please contact the admin for assistance."
+
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("unexpected message:\n got: %q\nwant: %q", message, want)
+	}
+}
+
+func TestCallbackHandlerAdminEmptyStudentsList(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+
+	studentService := service.NewStudentService(
+		startStudentRepositoryStub{},
+	)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(adminID, "Teacher", "students_list")
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("expected 2 API calls, got %d", len(got))
+	}
+
+	if got[0].method != "answerCallbackQuery" {
+		t.Errorf("first API method = %q, want answerCallbackQuery", got[0].method)
+	}
+
+	if got[1].method != "editMessageText" {
+		t.Errorf("second API method = %q, want editMessageText", got[1].method)
+	}
+
+	const want = "You don't have any active students yet"
+
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("unexpected message:\n got: %q\nwant: %q", message, want)
+	}
+}
+
+type callbackStudentRepositoryStub struct {
+	startStudentRepositoryStub
+
+	setStudentActiveCalls int
+	gotActive             bool
+	gotStudentID          int64
+
+	getStudentsCalls  int
+	gotStudentsActive bool
+	students          []domain.Student
+}
+
+func (s *callbackStudentRepositoryStub) SetStudentActive(
+	_ context.Context,
+	active bool,
+	studentID int64,
+) (domain.Student, error) {
+	s.setStudentActiveCalls++
+	s.gotActive = active
+	s.gotStudentID = studentID
+
+	return domain.Student{
+		ID:       studentID,
+		IsActive: active,
+	}, nil
+}
+
+func (s *callbackStudentRepositoryStub) GetStudents(
+	_ context.Context,
+	active bool,
+) ([]domain.Student, error) {
+	s.getStudentsCalls++
+	s.gotStudentsActive = active
+
+	return s.students, nil
+}
+
+func TestCallbackHandlerAdminDeactivatesStudent(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentID int64 = 42
+
+	repo := &callbackStudentRepositoryStub{}
+	studentService := service.NewStudentService(repo)
+
+	registerCallbackHandlerForTest(bot, studentService, adminID)
+
+	update := newCallbackUpdate(
+		adminID,
+		"Teacher",
+		"student_deactivate|42",
+	)
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+
+	if repo.setStudentActiveCalls != 1 {
+		t.Fatalf(
+			"SetStudentActive calls = %d, want 1",
+			repo.setStudentActiveCalls,
+		)
+	}
+
+	if repo.gotActive {
+		t.Error("student active = true, want false")
+	}
+
+	if repo.gotStudentID != studentID {
+		t.Errorf(
+			"student ID = %d, want %d",
+			repo.gotStudentID,
+			studentID,
+		)
+	}
+
+	if repo.getStudentsCalls != 1 {
+		t.Fatalf(
+			"GetStudents calls = %d, want 1",
+			repo.getStudentsCalls,
+		)
+	}
+
+	if !repo.gotStudentsActive {
+		t.Error("GetStudents active = false, want true")
+	}
+
+	got := calls()
+
+	if len(got) != 2 {
+		t.Fatalf("expected 2 API calls, got %d", len(got))
+	}
+
+	const want = "You don't have any active students yet"
+
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("unexpected message:\n got: %q\nwant: %q", message, want)
+	}
+}
