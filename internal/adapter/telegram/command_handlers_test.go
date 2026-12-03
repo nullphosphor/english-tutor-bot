@@ -1,0 +1,747 @@
+package telegram
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/nullphosphor/english-tutor-bot/internal/config"
+	"github.com/nullphosphor/english-tutor-bot/internal/domain"
+	"github.com/nullphosphor/english-tutor-bot/internal/service"
+	tele "gopkg.in/telebot.v4"
+)
+
+const commandHandlerAdminID int64 = 9200
+
+func newCommandMessageUpdate(senderID int64, text, payload string) tele.Update {
+	return tele.Update{
+		Message: &tele.Message{
+			Sender:  &tele.User{ID: senderID},
+			Chat:    &tele.Chat{ID: senderID},
+			Text:    text,
+			Payload: payload,
+		},
+	}
+}
+
+type commandInviteRepositoryStub struct {
+	createdInvite domain.StudentInvite
+	createErr     error
+	createCalls   int
+}
+
+func (s *commandInviteRepositoryStub) CreateInvite(_ context.Context, invite domain.StudentInvite) (domain.StudentInvite, error) {
+	s.createCalls++
+	s.createdInvite = invite
+	if s.createErr != nil {
+		return domain.StudentInvite{}, s.createErr
+	}
+	invite.ID = 51
+	return invite, nil
+}
+
+func (s *commandInviteRepositoryStub) RequestRegistration(context.Context, string, int64) (domain.StudentInvite, error) {
+	return domain.StudentInvite{}, nil
+}
+
+func (s *commandInviteRepositoryStub) GetPendingInvites(context.Context) ([]domain.StudentInvite, error) {
+	return nil, nil
+}
+
+func (s *commandInviteRepositoryStub) ApproveInvite(context.Context, int64) (domain.Student, error) {
+	return domain.Student{}, nil
+}
+
+func (s *commandInviteRepositoryStub) RejectInvite(context.Context, int64) (domain.StudentInvite, error) {
+	return domain.StudentInvite{}, nil
+}
+
+type commandLessonRepositoryStub struct {
+	lessons []domain.Lesson
+	from    time.Time
+	to      time.Time
+	getErr  error
+	getCalls int
+}
+
+func (s *commandLessonRepositoryStub) CreateLesson(context.Context, domain.Lesson) (domain.Lesson, error) {
+	return domain.Lesson{}, nil
+}
+
+func (s *commandLessonRepositoryStub) GetLessonByID(context.Context, int64) (domain.Lesson, error) {
+	return domain.Lesson{}, nil
+}
+
+func (s *commandLessonRepositoryStub) GetLessonsByPeriod(_ context.Context, from, to time.Time) ([]domain.Lesson, error) {
+	s.getCalls++
+	s.from = from
+	s.to = to
+	return s.lessons, s.getErr
+}
+
+func (s *commandLessonRepositoryStub) GetStudentLessonsByPeriod(context.Context, int64, time.Time, time.Time) ([]domain.Lesson, error) {
+	return nil, nil
+}
+
+func (s *commandLessonRepositoryStub) CountStudentLessons(context.Context, int64) (int64, error) {
+	return 0, nil
+}
+
+func (s *commandLessonRepositoryStub) GetUpcomingStudentLessons(context.Context, int64, time.Time) ([]domain.Lesson, error) {
+	return nil, nil
+}
+
+func (s *commandLessonRepositoryStub) UpdateLesson(context.Context, domain.Lesson) (domain.Lesson, error) {
+	return domain.Lesson{}, nil
+}
+
+func (s *commandLessonRepositoryStub) ExistsActiveLesson(context.Context, int64, time.Time) (bool, error) {
+	return false, nil
+}
+
+type commandHomeworkRepositoryStub struct{}
+
+func (commandHomeworkRepositoryStub) CreateHomework(context.Context, domain.Homework) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+
+func (commandHomeworkRepositoryStub) GetHomeworkByID(context.Context, int64) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+
+func (commandHomeworkRepositoryStub) GetHomeworksByStudentID(context.Context, int64) ([]domain.Homework, error) {
+	return nil, nil
+}
+
+func (commandHomeworkRepositoryStub) UpdateHomework(context.Context, domain.Homework) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+
+func (commandHomeworkRepositoryStub) DeleteHomework(context.Context, int64, int64) error {
+	return nil
+}
+
+func TestCreateLessonHandlerAuthorization(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	lessonManager := NewLessonCreationManager()
+	homeworkManager := NewHomeworkCreationManager()
+	inviteManager := NewStudentInviteCreationManager()
+
+	bot.CreateLessonHandler(lessonManager, homeworkManager, inviteManager, commandHandlerAdminID)
+
+	err := bot.Trigger(
+		"/create_lesson",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID+1, "/create_lesson", "")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /create_lesson as non-admin: %v", err)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if message := sentText(t, got[0]); message != "You aren't authorized to use this command." {
+		t.Fatalf("unauthorized response = %q", message)
+	}
+	if _, err := lessonManager.GetState(commandHandlerAdminID); !errors.Is(err, ErrDialogNotFound) {
+		t.Fatalf("lesson state after unauthorized command = %v, want no active dialog", err)
+	}
+}
+
+func TestCreateLessonHandlerStartsDialog(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	lessonManager := NewLessonCreationManager()
+	homeworkManager := NewHomeworkCreationManager()
+	inviteManager := NewStudentInviteCreationManager()
+
+	bot.CreateLessonHandler(lessonManager, homeworkManager, inviteManager, commandHandlerAdminID)
+
+	err := bot.Trigger(
+		"/create_lesson",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/create_lesson", "")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /create_lesson: %v", err)
+	}
+
+	state, err := lessonManager.GetState(commandHandlerAdminID)
+	if err != nil {
+		t.Fatalf("get lesson dialog: %v", err)
+	}
+	if state.Step != LessonStepWaitingStudentID {
+		t.Fatalf("lesson dialog step = %q, want %q", state.Step, LessonStepWaitingStudentID)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if message := sentText(t, got[0]); message != "Please enter the student's Telegram ID." {
+		t.Fatalf("start response = %q", message)
+	}
+	if _, ok := got[0].params["reply_markup"]; !ok {
+		t.Fatal("start response does not contain a cancel keyboard")
+	}
+}
+
+func TestCreateLessonHandlerBlocksConflictingDialogs(t *testing.T) {
+	tests := []struct {
+		name        string
+		startOther  func(*LessonCreationManager, *HomeworkCreationManager, *StudentInviteCreationManager)
+		wantMessage string
+	}{
+		{
+			name: "homework dialog is active",
+			startOther: func(_ *LessonCreationManager, homework *HomeworkCreationManager, _ *StudentInviteCreationManager) {
+				homework.Start(commandHandlerAdminID)
+			},
+			wantMessage: "You must first complete or cancel the creation of your homework.",
+		},
+		{
+			name: "invitation dialog is active",
+			startOther: func(_ *LessonCreationManager, _ *HomeworkCreationManager, invites *StudentInviteCreationManager) {
+				invites.Start(commandHandlerAdminID)
+			},
+			wantMessage: "You must first complete or cancel the student invitation creation.",
+		},
+		{
+			name: "lesson dialog is already active",
+			startOther: func(lessons *LessonCreationManager, _ *HomeworkCreationManager, _ *StudentInviteCreationManager) {
+				lessons.Start(commandHandlerAdminID)
+			},
+			wantMessage: "You must first complete or cancel the creation of your lesson.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bot, calls := newTelegramTestBot(t)
+			lessonManager := NewLessonCreationManager()
+			homeworkManager := NewHomeworkCreationManager()
+			inviteManager := NewStudentInviteCreationManager()
+			tt.startOther(lessonManager, homeworkManager, inviteManager)
+
+			bot.CreateLessonHandler(lessonManager, homeworkManager, inviteManager, commandHandlerAdminID)
+
+			err := bot.Trigger(
+				"/create_lesson",
+				tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/create_lesson", "")),
+			)
+			if err != nil {
+				t.Fatalf("trigger /create_lesson: %v", err)
+			}
+			got := calls()
+			if len(got) != 1 {
+				t.Fatalf("Telegram API calls = %d, want 1", len(got))
+			}
+			if message := sentText(t, got[0]); message != tt.wantMessage {
+				t.Fatalf("response = %q, want %q", message, tt.wantMessage)
+			}
+		})
+	}
+}
+
+func TestCreateHomeworkHandlerAuthorization(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	homeworkManager := NewHomeworkCreationManager()
+	lessonManager := NewLessonCreationManager()
+	inviteManager := NewStudentInviteCreationManager()
+
+	bot.CreateHomeworkHandler(homeworkManager, lessonManager, inviteManager, commandHandlerAdminID)
+
+	err := bot.Trigger(
+		"/create_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID+1, "/create_homework", "")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /create_homework as non-admin: %v", err)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if message := sentText(t, got[0]); message != "You aren't authorized to use this command." {
+		t.Fatalf("unauthorized response = %q", message)
+	}
+	if _, err := homeworkManager.GetState(commandHandlerAdminID); !errors.Is(err, ErrDialogNotFound) {
+		t.Fatalf("homework state after unauthorized command = %v, want no active dialog", err)
+	}
+}
+
+func TestCreateHomeworkHandlerStartsDialog(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	homeworkManager := NewHomeworkCreationManager()
+	lessonManager := NewLessonCreationManager()
+	inviteManager := NewStudentInviteCreationManager()
+
+	bot.CreateHomeworkHandler(homeworkManager, lessonManager, inviteManager, commandHandlerAdminID)
+
+	err := bot.Trigger(
+		"/create_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/create_homework", "")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /create_homework: %v", err)
+	}
+
+	state, err := homeworkManager.GetState(commandHandlerAdminID)
+	if err != nil {
+		t.Fatalf("get homework dialog: %v", err)
+	}
+	if state.Step != HomeworkStepWaitingStudentID {
+		t.Fatalf("homework dialog step = %q, want %q", state.Step, HomeworkStepWaitingStudentID)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if message := sentText(t, got[0]); message != "Please enter the student's Telegram ID." {
+		t.Fatalf("start response = %q", message)
+	}
+	if _, ok := got[0].params["reply_markup"]; !ok {
+		t.Fatal("start response does not contain a cancel keyboard")
+	}
+}
+
+func TestCreateHomeworkHandlerBlocksConflictingDialogs(t *testing.T) {
+	tests := []struct {
+		name        string
+		startOther  func(*LessonCreationManager, *HomeworkCreationManager, *StudentInviteCreationManager)
+		wantMessage string
+	}{
+		{
+			name: "lesson dialog is active",
+			startOther: func(lessons *LessonCreationManager, _ *HomeworkCreationManager, _ *StudentInviteCreationManager) {
+				lessons.Start(commandHandlerAdminID)
+			},
+			wantMessage: "You must first complete or cancel the creation of your lesson.",
+		},
+		{
+			name: "invitation dialog is active",
+			startOther: func(_ *LessonCreationManager, _ *HomeworkCreationManager, invites *StudentInviteCreationManager) {
+				invites.Start(commandHandlerAdminID)
+			},
+			wantMessage: "You must first complete or cancel the student invitation creation.",
+		},
+		{
+			name: "homework dialog is already active",
+			startOther: func(_ *LessonCreationManager, homework *HomeworkCreationManager, _ *StudentInviteCreationManager) {
+				homework.Start(commandHandlerAdminID)
+			},
+			wantMessage: "You must first complete or cancel the creation of your homework.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bot, calls := newTelegramTestBot(t)
+			homeworkManager := NewHomeworkCreationManager()
+			lessonManager := NewLessonCreationManager()
+			inviteManager := NewStudentInviteCreationManager()
+			tt.startOther(lessonManager, homeworkManager, inviteManager)
+
+			bot.CreateHomeworkHandler(homeworkManager, lessonManager, inviteManager, commandHandlerAdminID)
+
+			err := bot.Trigger(
+				"/create_homework",
+				tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/create_homework", "")),
+			)
+			if err != nil {
+				t.Fatalf("trigger /create_homework: %v", err)
+			}
+			got := calls()
+			if len(got) != 1 {
+				t.Fatalf("Telegram API calls = %d, want 1", len(got))
+			}
+			if message := sentText(t, got[0]); message != tt.wantMessage {
+				t.Fatalf("response = %q, want %q", message, tt.wantMessage)
+			}
+		})
+	}
+}
+
+func TestCreateInviteHandlerAuthorizationAndEmptyPayload(t *testing.T) {
+	tests := []struct {
+		name        string
+		senderID    int64
+		payload     string
+		wantMessage string
+	}{
+		{
+			name:        "non-admin is rejected",
+			senderID:    commandHandlerAdminID + 1,
+			payload:     "Alice",
+			wantMessage: "You aren't authorized to use this command.",
+		},
+		{
+			name:        "empty payload is rejected",
+			senderID:    commandHandlerAdminID,
+			payload:     "",
+			wantMessage: "Empty student name.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bot, calls := newTelegramTestBot(t)
+			bot.CreateInviteHandler(context.Background(), nil, commandHandlerAdminID)
+
+			err := bot.Trigger(
+				"/create_invite",
+				tele.NewContext(bot.Bot, newCommandMessageUpdate(tt.senderID, "/create_invite "+tt.payload, tt.payload)),
+			)
+			if err != nil {
+				t.Fatalf("trigger /create_invite: %v", err)
+			}
+			got := calls()
+			if len(got) != 1 {
+				t.Fatalf("Telegram API calls = %d, want 1", len(got))
+			}
+			if message := sentText(t, got[0]); message != tt.wantMessage {
+				t.Fatalf("response = %q, want %q", message, tt.wantMessage)
+			}
+		})
+	}
+}
+
+func TestCreateInviteHandlerRejectsInvalidName(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	repository := &commandInviteRepositoryStub{}
+	inviteService := service.NewStudentInviteService(repository)
+	bot.CreateInviteHandler(context.Background(), inviteService, commandHandlerAdminID)
+
+	err := bot.Trigger(
+		"/create_invite",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/create_invite", "   ")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /create_invite with whitespace name: %v", err)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if message := sentText(t, got[0]); message != "Invalid student name." {
+		t.Fatalf("response = %q", message)
+	}
+	if repository.createCalls != 0 {
+		t.Fatalf("CreateInvite calls = %d, want 0 for invalid name", repository.createCalls)
+	}
+}
+
+func TestCreateInviteHandlerMapsRepositoryErrors(t *testing.T) {
+	tests := []struct {
+		name          string
+		repositoryErr error
+		wantMessage   string
+		wantErr        bool
+	}{
+		{
+			name:          "duplicate invite",
+			repositoryErr: domain.ErrAlreadyExists,
+			wantMessage:   "Can't create a unique link. Please try again.",
+		},
+		{
+			name:          "unexpected repository failure",
+			repositoryErr: errors.New("database unavailable"),
+			wantErr:       true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bot, calls := newTelegramTestBot(t)
+			repository := &commandInviteRepositoryStub{createErr: tt.repositoryErr}
+			inviteService := service.NewStudentInviteService(repository)
+			bot.CreateInviteHandler(context.Background(), inviteService, commandHandlerAdminID)
+
+			err := bot.Trigger(
+				"/create_invite",
+				tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/create_invite Alice", "Alice")),
+			)
+			if tt.wantErr {
+				if err == nil || !strings.Contains(err.Error(), "database unavailable") {
+					t.Fatalf("error = %v, want wrapped repository error", err)
+				}
+			} else {
+				if err != nil {
+					t.Fatalf("trigger /create_invite: %v", err)
+				}
+				got := calls()
+				if len(got) != 1 {
+					t.Fatalf("Telegram API calls = %d, want 1", len(got))
+				}
+				if message := sentText(t, got[0]); message != tt.wantMessage {
+					t.Fatalf("response = %q, want %q", message, tt.wantMessage)
+				}
+			}
+			if repository.createCalls != 1 {
+				t.Fatalf("CreateInvite calls = %d, want 1", repository.createCalls)
+			}
+		})
+	}
+}
+
+func TestCreateInviteHandlerCreatesDeepLink(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	bot.Me = &tele.User{ID: 999, Username: "english_tutor_test_bot"}
+	repository := &commandInviteRepositoryStub{}
+	inviteService := service.NewStudentInviteService(repository)
+	bot.CreateInviteHandler(context.Background(), inviteService, commandHandlerAdminID)
+
+	err := bot.Trigger(
+		"/create_invite",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/create_invite Alice Example", "  Alice Example  ")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /create_invite: %v", err)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+
+	link := sentText(t, got[0])
+	const prefix = "https://t.me/english_tutor_test_bot?start="
+	if !strings.HasPrefix(link, prefix) {
+		t.Fatalf("invite link = %q, want prefix %q", link, prefix)
+	}
+	token := strings.TrimPrefix(link, prefix)
+	if token == "" || strings.Contains(token, " ") {
+		t.Fatalf("invite token = %q, want non-empty URL-safe token", token)
+	}
+
+	if repository.createCalls != 1 {
+		t.Fatalf("CreateInvite calls = %d, want 1", repository.createCalls)
+	}
+	if repository.createdInvite.StudentName != "Alice Example" {
+		t.Fatalf("stored student name = %q, want trimmed name", repository.createdInvite.StudentName)
+	}
+	if repository.createdInvite.Status != domain.StudentInviteStatusIssued {
+		t.Fatalf("stored invite status = %q, want issued", repository.createdInvite.Status)
+	}
+	if len(repository.createdInvite.TokenHash) != 64 {
+		t.Fatalf("stored token hash length = %d, want 64", len(repository.createdInvite.TokenHash))
+	}
+	if _, err := hex.DecodeString(repository.createdInvite.TokenHash); err != nil {
+		t.Fatalf("stored token hash is not hexadecimal: %v", err)
+	}
+	if !repository.createdInvite.ExpiresAt.After(time.Now()) {
+		t.Fatal("created invitation is already expired")
+	}
+}
+
+func TestTodayLessonsHandlerReturnsLessonsForConfiguredLocalDay(t *testing.T) {
+	location := time.FixedZone("UTC+03", 3*60*60)
+	now := time.Now().In(location)
+	from := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, location)
+	repository := &commandLessonRepositoryStub{
+		lessons: []domain.Lesson{
+			{
+				ID:        10,
+				StudentID: 22,
+				DateTime:  from.Add(9 * time.Hour),
+				Platform:  "Zoom",
+				URL:       "https://zoom.us/j/test",
+				Status:    domain.LessonStatusScheduled,
+			},
+		},
+	}
+	bot, calls := newTelegramTestBot(t)
+	bot.TodayLessonsHandler(
+		context.Background(),
+		service.NewLessonService(repository),
+		config.Config{TimeZone: location},
+		commandHandlerAdminID,
+	)
+
+	err := bot.Trigger(
+		"/today",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/today", "")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /today: %v", err)
+	}
+
+	if repository.getCalls != 1 {
+		t.Fatalf("GetLessonsByPeriod calls = %d, want 1", repository.getCalls)
+	}
+	if !repository.from.Equal(from) {
+		t.Fatalf("query start = %v, want %v", repository.from, from)
+	}
+	wantTo := from.AddDate(0, 0, 1)
+	if !repository.to.Equal(wantTo) {
+		t.Fatalf("query end = %v, want %v", repository.to, wantTo)
+	}
+	if repository.from.Location().String() != location.String() ||
+		repository.to.Location().String() != location.String() {
+		t.Fatalf("query time zones = %q..%q, want %q",
+			repository.from.Location(), repository.to.Location(), location)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	message := sentText(t, got[0])
+	for _, want := range []string{
+		"There are your lessons today:",
+		"Student ID: 22",
+		"Platform: Zoom",
+		"https://zoom.us/j/test",
+		string(domain.LessonStatusScheduled),
+	} {
+		if !strings.Contains(message, want) {
+			t.Fatalf("today lessons message %q does not contain %q", message, want)
+		}
+	}
+}
+
+func TestTodayLessonsHandlerEmptyDay(t *testing.T) {
+	repository := &commandLessonRepositoryStub{lessons: []domain.Lesson{}}
+	bot, calls := newTelegramTestBot(t)
+	bot.TodayLessonsHandler(
+		context.Background(),
+		service.NewLessonService(repository),
+		config.Config{TimeZone: time.UTC},
+		commandHandlerAdminID,
+	)
+
+	err := bot.Trigger(
+		"/today",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/today", "")),
+	)
+	if err != nil {
+		t.Fatalf("trigger /today: %v", err)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	const want = "Enjoy your day off! :) You don't have any lessons today"
+	if message := sentText(t, got[0]); message != want {
+		t.Fatalf("empty day message = %q, want %q", message, want)
+	}
+}
+
+func TestTodayLessonsHandlerReturnsRepositoryError(t *testing.T) {
+	repositoryErr := errors.New("database unavailable")
+	repository := &commandLessonRepositoryStub{getErr: repositoryErr}
+	bot, calls := newTelegramTestBot(t)
+	bot.TodayLessonsHandler(
+		context.Background(),
+		service.NewLessonService(repository),
+		config.Config{TimeZone: time.UTC},
+		commandHandlerAdminID,
+	)
+
+	err := bot.Trigger(
+		"/today",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/today", "")),
+	)
+	if !errors.Is(err, repositoryErr) {
+		t.Fatalf("error = %v, want wrapped repository error", err)
+	}
+	if len(calls()) != 0 {
+		t.Fatal("handler sent a success response after the repository failed")
+	}
+}
+
+func TestRegisterHandlersRegistersAdminCommands(t *testing.T) {
+	tests := []struct {
+		name        string
+		command     string
+		payload     string
+		wantMessage string
+		checkState  func(*testing.T, *LessonCreationManager, *HomeworkCreationManager)
+	}{
+		{
+			name:        "start",
+			command:     "/start",
+			wantMessage: "Welcome, admin! Choose an action.",
+		},
+		{
+			name:        "create lesson",
+			command:     "/create_lesson",
+			wantMessage: "Please enter the student's Telegram ID.",
+			checkState: func(t *testing.T, lessons *LessonCreationManager, _ *HomeworkCreationManager) {
+				state, err := lessons.GetState(commandHandlerAdminID)
+				if err != nil {
+					t.Fatalf("get registered lesson handler state: %v", err)
+				}
+				if state.Step != LessonStepWaitingStudentID {
+					t.Fatalf("registered lesson handler step = %q", state.Step)
+				}
+			},
+		},
+		{
+			name:        "create homework",
+			command:     "/create_homework",
+			wantMessage: "Please enter the student's Telegram ID.",
+			checkState: func(t *testing.T, _ *LessonCreationManager, homeworks *HomeworkCreationManager) {
+				state, err := homeworks.GetState(commandHandlerAdminID)
+				if err != nil {
+					t.Fatalf("get registered homework handler state: %v", err)
+				}
+				if state.Step != HomeworkStepWaitingStudentID {
+					t.Fatalf("registered homework handler step = %q", state.Step)
+				}
+			},
+		},
+		{
+			name:        "create invite requires a payload",
+			command:     "/create_invite",
+			wantMessage: "Empty student name.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bot, calls := newTelegramTestBot(t)
+			lessons := NewLessonCreationManager()
+			homeworks := NewHomeworkCreationManager()
+			invites := NewStudentInviteCreationManager()
+
+			bot.RegisterHandlers(
+				context.Background(),
+				nil, // lessonService: routes tested here do not call it
+				lessons,
+				nil, // studentService: admin /start does not call it
+				nil, // studentInviteService: empty /create_invite does not call it
+				invites,
+				nil, // homeworkService
+				homeworks,
+				config.Config{TimeZone: time.UTC},
+				commandHandlerAdminID,
+			)
+
+			err := bot.Trigger(
+				tt.command,
+				tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, tt.command+" "+tt.payload, tt.payload)),
+			)
+			if err != nil {
+				t.Fatalf("trigger registered command %q: %v", tt.command, err)
+			}
+
+			got := calls()
+			if len(got) != 1 {
+				t.Fatalf("Telegram API calls = %d, want 1", len(got))
+			}
+			if message := sentText(t, got[0]); message != tt.wantMessage {
+				t.Fatalf("registered command response = %q, want %q", message, tt.wantMessage)
+			}
+			if tt.checkState != nil {
+				tt.checkState(t, lessons, homeworks)
+			}
+		})
+	}
+}
