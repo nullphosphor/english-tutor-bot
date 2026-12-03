@@ -459,7 +459,7 @@ func TestHomeworkRepositoryCRUDAndVersionConflicts(t *testing.T) {
 		t.Fatalf("created due date = %v, want %v", created.DueAt, dueAt)
 	}
 
-	second, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+	_, err = homeworkRepo.CreateHomework(ctx, domain.NewHomework(
 		firstStudent.ID,
 		"Unit 2",
 		"Complete the second set of exercises",
