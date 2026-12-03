@@ -979,4 +979,3 @@ func TestCallbackHandlerActiveStudentUnknownOperation(t *testing.T) {
 		t.Errorf("unexpected message: got %q, want %q", message, want)
 	}
 }
-
