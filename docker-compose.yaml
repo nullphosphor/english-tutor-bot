@@ -1,0 +1,53 @@
+services:
+  postgres:
+    image: postgres:19.0-bookworm
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-english_tutor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-english_tutor}
+    volumes:
+      # PostgreSQL 18+ stores data under /var/lib/postgresql/<major>/docker.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$${POSTGRES_USER}" -d "$${POSTGRES_DB}"
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+
+  migrate:
+    image: migrate/migrate:v4.20.1
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/migrations:ro
+    command:
+      - "-path"
+      - "/migrations"
+      - "-database"
+      - "postgres://${POSTGRES_USER:-english_tutor}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-english_tutor}?sslmode=disable"
+      - "up"
+
+  bot:
+    build:
+      context: .
+      dockerfile: cmd/bot/Dockerfile
+    restart: unless-stopped
+    init: true
+    environment:
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:?TELEGRAM_BOT_TOKEN must be set in .env}
+      ADMIN_TELEGRAM_ID: ${ADMIN_TELEGRAM_ID:?ADMIN_TELEGRAM_ID must be set in .env}
+      DATABASE_URL: "postgres://${POSTGRES_USER:-english_tutor}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-english_tutor}?sslmode=disable"
+      TIME_ZONE: ${TIME_ZONE:-UTC}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    stop_grace_period: 30s
+
+volumes:
+  postgres_data:
