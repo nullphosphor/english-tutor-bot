@@ -1278,3 +1278,259 @@ func TestCallbackHandlerActiveStudentMyHomeworkReturnsRepositoryError(t *testing
 	}
 }
 
+func TestCallbackHandlerAdminStudentHomeworkShowsAssignments(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentID int64 = 42
+
+	homeworkRepo := &callbackHomeworkRepositoryStub{
+		homeworks: []domain.Homework{
+			{
+				ID:          91,
+				StudentID:   studentID,
+				Title:       "Fractions",
+				Description: "Solve the exercises",
+				Version:     2,
+			},
+		},
+	}
+	homeworkService := service.NewHomeworkService(homeworkRepo)
+
+	registerCallbackHandlerWithHomeworkForTest(
+		bot,
+		nil,
+		homeworkService,
+		adminID,
+	)
+
+	update := newCallbackUpdate(
+		adminID,
+		"Teacher",
+		"student_homework|42",
+	)
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+
+	if homeworkRepo.getHomeworksCalls != 1 {
+		t.Fatalf(
+			"GetHomeworksByStudentID calls = %d, want 1",
+			homeworkRepo.getHomeworksCalls,
+		)
+	}
+	if homeworkRepo.gotStudentID != studentID {
+		t.Errorf(
+			"student ID = %d, want %d",
+			homeworkRepo.gotStudentID,
+			studentID,
+		)
+	}
+
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+	if got[1].method != "editMessageText" {
+		t.Errorf("second API method = %q, want editMessageText", got[1].method)
+	}
+
+	message := sentText(t, got[1])
+	for _, want := range []string{
+		"Here are your homework assignments",
+		"Title: Fractions",
+		"Description: Solve the exercises",
+		"Deadline: Not specified",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("message = %q, want it to contain %q", message, want)
+		}
+	}
+	if _, ok := got[1].params["reply_markup"]; !ok {
+		t.Error("admin student homework response does not contain inline keyboard")
+	}
+}
+
+func TestCallbackHandlerAdminStudentHomeworkEmpty(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentID int64 = 42
+
+	homeworkRepo := &callbackHomeworkRepositoryStub{}
+	homeworkService := service.NewHomeworkService(homeworkRepo)
+
+	registerCallbackHandlerWithHomeworkForTest(
+		bot,
+		nil,
+		homeworkService,
+		adminID,
+	)
+
+	update := newCallbackUpdate(
+		adminID,
+		"Teacher",
+		"student_homework|42",
+	)
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+
+	if homeworkRepo.getHomeworksCalls != 1 {
+		t.Fatalf(
+			"GetHomeworksByStudentID calls = %d, want 1",
+			homeworkRepo.getHomeworksCalls,
+		)
+	}
+	if homeworkRepo.gotStudentID != studentID {
+		t.Errorf(
+			"student ID = %d, want %d",
+			homeworkRepo.gotStudentID,
+			studentID,
+		)
+	}
+
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+
+	const want = "This student doesn't have any homework yet."
+	if message := sentText(t, got[1]); message != want {
+		t.Errorf("unexpected message: got %q, want %q", message, want)
+	}
+}
+
+func TestCallbackHandlerAdminStudentHomeworkReturnsRepositoryError(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+
+	const adminID int64 = 100
+	const studentID int64 = 42
+
+	repositoryErr := errors.New("database connection failed")
+	homeworkRepo := &callbackHomeworkRepositoryStub{
+		getHomeworksErr: repositoryErr,
+	}
+	homeworkService := service.NewHomeworkService(homeworkRepo)
+
+	registerCallbackHandlerWithHomeworkForTest(
+		bot,
+		nil,
+		homeworkService,
+		adminID,
+	)
+
+	update := newCallbackUpdate(
+		adminID,
+		"Teacher",
+		"student_homework|42",
+	)
+
+	err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+	if err == nil {
+		t.Fatal("expected an error, got nil")
+	}
+	if !errors.Is(err, repositoryErr) {
+		t.Errorf("error = %v, want wrapped repository error", err)
+	}
+
+	if homeworkRepo.getHomeworksCalls != 1 {
+		t.Fatalf(
+			"GetHomeworksByStudentID calls = %d, want 1",
+			homeworkRepo.getHomeworksCalls,
+		)
+	}
+	if homeworkRepo.gotStudentID != studentID {
+		t.Errorf(
+			"student ID = %d, want %d",
+			homeworkRepo.gotStudentID,
+			studentID,
+		)
+	}
+
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if got[0].method != "answerCallbackQuery" {
+		t.Errorf("API method = %q, want answerCallbackQuery", got[0].method)
+	}
+}
+
+func TestCallbackHandlerAdminStudentHomeworkRejectsInvalidStudentID(t *testing.T) {
+	tests := []struct {
+		name        string
+		payload     string
+		wantMessage string
+	}{
+		{
+			name:        "non-numeric ID",
+			payload:     "not-a-number",
+			wantMessage: "Invalid student ID. Please enter a valid numeric ID.",
+		},
+		{
+			name:        "zero ID",
+			payload:     "0",
+			wantMessage: "Student ID must be a positive number.",
+		},
+		{
+			name:        "negative ID",
+			payload:     "-5",
+			wantMessage: "Student ID must be a positive number.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bot, calls := newTelegramTestBot(t)
+
+			const adminID int64 = 100
+
+			homeworkRepo := &callbackHomeworkRepositoryStub{}
+			homeworkService := service.NewHomeworkService(homeworkRepo)
+
+			registerCallbackHandlerWithHomeworkForTest(
+				bot,
+				nil,
+				homeworkService,
+				adminID,
+			)
+
+			update := newCallbackUpdate(
+				adminID,
+				"Teacher",
+				"student_homework|"+tt.payload,
+			)
+
+			err := bot.Trigger(tele.OnCallback, tele.NewContext(bot.Bot, update))
+			if err != nil {
+				t.Fatalf("CallbackHandler returned error: %v", err)
+			}
+
+			if homeworkRepo.getHomeworksCalls != 0 {
+				t.Errorf(
+					"GetHomeworksByStudentID calls = %d, want 0 for invalid ID",
+					homeworkRepo.getHomeworksCalls,
+				)
+			}
+
+			got := calls()
+			if len(got) != 2 {
+				t.Fatalf("Telegram API calls = %d, want 2", len(got))
+			}
+
+			if message := sentText(t, got[1]); message != tt.wantMessage {
+				t.Errorf(
+					"unexpected message: got %q, want %q",
+					message,
+					tt.wantMessage,
+				)
+			}
+		})
+	}
+}
+
