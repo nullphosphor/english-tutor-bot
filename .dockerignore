@@ -1,0 +1,30 @@
+# Git and IDE metadata
+.git
+.github
+.gitignore
+.idea
+.vscode
+
+# Secrets and local environment files
+.env
+.env.*
+
+# Local build output and temporary files
+bin/
+dist/
+out/
+tmp/
+temp/
+*.log
+coverage.out
+coverage.html
+
+# Local databases and PostgreSQL data
+*.db
+*.sqlite
+*.sqlite3
+pgdata/
+data/
+
+# Local editor/OS files
+.DS_Store
