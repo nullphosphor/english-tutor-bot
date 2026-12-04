@@ -1,42 +1,21 @@
 package telegram
 
-import "sync"
-
 type StudentInviteCreationManager struct {
-	states map[int64]struct{}
-	mu     sync.Mutex
+	dialogs *dialogStore[struct{}]
 }
 
 func NewStudentInviteCreationManager() *StudentInviteCreationManager {
-	return &StudentInviteCreationManager{
-		states: make(map[int64]struct{}),
-	}
+	return &StudentInviteCreationManager{dialogs: newDialogStore[struct{}]()}
 }
 
-func (si *StudentInviteCreationManager) Start(
-	adminTelegramID int64,
-) {
-	si.mu.Lock()
-	defer si.mu.Unlock()
-
-	si.states[adminTelegramID] = struct{}{}
+func (m *StudentInviteCreationManager) Start(adminTelegramID int64) {
+	m.dialogs.Start(adminTelegramID, struct{}{})
 }
 
-func (si *StudentInviteCreationManager) IsActive(
-	adminTelegramID int64,
-) bool {
-	si.mu.Lock()
-	defer si.mu.Unlock()
-
-	_, ok := si.states[adminTelegramID]
-	return ok
+func (m *StudentInviteCreationManager) IsActive(adminTelegramID int64) bool {
+	return m.dialogs.IsActive(adminTelegramID)
 }
 
-func (si *StudentInviteCreationManager) Finish(
-	adminTelegramID int64,
-) {
-	si.mu.Lock()
-	defer si.mu.Unlock()
-
-	delete(si.states, adminTelegramID)
+func (m *StudentInviteCreationManager) Finish(adminTelegramID int64) {
+	m.dialogs.Delete(adminTelegramID)
 }

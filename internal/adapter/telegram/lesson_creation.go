@@ -1,9 +1,6 @@
 package telegram
 
-import (
-	"sync"
-	"time"
-)
+import "time"
 
 type LessonCreationStep string
 
@@ -25,207 +22,93 @@ type LessonCreationState struct {
 }
 
 type LessonCreationManager struct {
-	states map[int64]LessonCreationState
-	mu     sync.Mutex
+	dialogs *dialogStore[LessonCreationState]
 }
 
 func NewLessonCreationManager() *LessonCreationManager {
-	return &LessonCreationManager{
-		states: make(map[int64]LessonCreationState),
-	}
+	return &LessonCreationManager{dialogs: newDialogStore[LessonCreationState]()}
 }
 
-func (l *LessonCreationManager) Start(
-	adminTelegramID int64,
-) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	l.states[adminTelegramID] = LessonCreationState{
-		Step: LessonStepWaitingStudentID,
-	}
+func (m *LessonCreationManager) Start(adminTelegramID int64) {
+	m.dialogs.Start(adminTelegramID, LessonCreationState{Step: LessonStepWaitingStudentID})
 }
 
-func (l *LessonCreationManager) GetState(
-	adminTelegramID int64,
-) (LessonCreationState, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	val, ok := l.states[adminTelegramID]
-	if !ok {
-		return LessonCreationState{}, ErrDialogNotFound
-	}
-
-	return val, nil
+func (m *LessonCreationManager) GetState(adminTelegramID int64) (LessonCreationState, error) {
+	return m.dialogs.Get(adminTelegramID)
 }
 
-func (l *LessonCreationManager) UpdateState(
-	adminTelegramID int64,
-	studentID int64,
-	nextStep LessonCreationStep,
-) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	state, ok := l.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != LessonStepWaitingStudentID {
-		return ErrInvalidDialogStep
-	}
-
-	state.StudentID = studentID
-	state.Step = nextStep
-
-	l.states[adminTelegramID] = state
-
-	return nil
+func (m *LessonCreationManager) UpdateState(adminTelegramID, studentID int64, nextStep LessonCreationStep) error {
+	return m.dialogs.Update(adminTelegramID, func(state LessonCreationState) (LessonCreationState, error) {
+		if state.Step != LessonStepWaitingStudentID {
+			return state, ErrInvalidDialogStep
+		}
+		state.StudentID, state.Step = studentID, nextStep
+		return state, nil
+	})
 }
 
-func (l *LessonCreationManager) UpdateDate(
-	adminTelegramID int64,
-	date time.Time,
-	nextStep LessonCreationStep,
-) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	state, ok := l.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != LessonStepWaitingDate {
-		return ErrInvalidDialogStep
-	}
-
-	state.Date = date
-	state.Step = nextStep
-
-	l.states[adminTelegramID] = state
-
-	return nil
+func (m *LessonCreationManager) UpdateDate(adminTelegramID int64, date time.Time, nextStep LessonCreationStep) error {
+	return m.dialogs.Update(adminTelegramID, func(state LessonCreationState) (LessonCreationState, error) {
+		if state.Step != LessonStepWaitingDate {
+			return state, ErrInvalidDialogStep
+		}
+		state.Date, state.Step = date, nextStep
+		return state, nil
+	})
 }
 
-func (l *LessonCreationManager) UpdatePlatform(
-	adminTelegramID int64,
-	platform string,
-	nextStep LessonCreationStep,
-) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	state, ok := l.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != LessonStepWaitingPlatform {
-		return ErrInvalidDialogStep
-	}
-
-	state.Platform = platform
-	state.Step = nextStep
-
-	l.states[adminTelegramID] = state
-
-	return nil
+func (m *LessonCreationManager) UpdatePlatform(adminTelegramID int64, platform string, nextStep LessonCreationStep) error {
+	return m.dialogs.Update(adminTelegramID, func(state LessonCreationState) (LessonCreationState, error) {
+		if state.Step != LessonStepWaitingPlatform {
+			return state, ErrInvalidDialogStep
+		}
+		state.Platform, state.Step = platform, nextStep
+		return state, nil
+	})
 }
 
-func (l *LessonCreationManager) UpdateURL(
-	adminTelegramID int64,
-	url string,
-	nextStep LessonCreationStep,
-) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	state, ok := l.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != LessonStepWaitingURL {
-		return ErrInvalidDialogStep
-	}
-
-	state.URL = url
-	state.Step = nextStep
-
-	l.states[adminTelegramID] = state
-
-	return nil
+func (m *LessonCreationManager) UpdateURL(adminTelegramID int64, url string, nextStep LessonCreationStep) error {
+	return m.dialogs.Update(adminTelegramID, func(state LessonCreationState) (LessonCreationState, error) {
+		if state.Step != LessonStepWaitingURL {
+			return state, ErrInvalidDialogStep
+		}
+		state.URL, state.Step = url, nextStep
+		return state, nil
+	})
 }
 
-func (l *LessonCreationManager) LessonFinish(
-	adminTelegramID int64,
-) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	delete(l.states, adminTelegramID)
+func (m *LessonCreationManager) LessonFinish(adminTelegramID int64) {
+	m.dialogs.Delete(adminTelegramID)
 }
 
-func (l *LessonCreationManager) BeginCreation(
-	adminTelegramID int64,
-) (LessonCreationState, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	state, ok := l.states[adminTelegramID]
-	if !ok {
-		return LessonCreationState{}, ErrDialogNotFound
-	}
-
-	if state.Step != LessonStepWaitingConfirm {
-		return LessonCreationState{}, ErrInvalidDialogStep
-	}
-
-	state.Step = LessonStepCreating
-	l.states[adminTelegramID] = state
-
-	return state, nil
+func (m *LessonCreationManager) BeginCreation(adminTelegramID int64) (LessonCreationState, error) {
+	var result LessonCreationState
+	err := m.dialogs.Update(adminTelegramID, func(state LessonCreationState) (LessonCreationState, error) {
+		if state.Step != LessonStepWaitingConfirm {
+			return state, ErrInvalidDialogStep
+		}
+		state.Step = LessonStepCreating
+		result = state
+		return state, nil
+	})
+	return result, err
 }
 
-func (l *LessonCreationManager) ReturnToConfirmation(
-	adminTelegramID int64,
-) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	state, ok := l.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != LessonStepCreating {
-		return ErrInvalidDialogStep
-	}
-
-	state.Step = LessonStepWaitingConfirm
-	l.states[adminTelegramID] = state
-
-	return nil
+func (m *LessonCreationManager) ReturnToConfirmation(adminTelegramID int64) error {
+	return m.dialogs.Update(adminTelegramID, func(state LessonCreationState) (LessonCreationState, error) {
+		if state.Step != LessonStepCreating {
+			return state, ErrInvalidDialogStep
+		}
+		state.Step = LessonStepWaitingConfirm
+		return state, nil
+	})
 }
 
-func (l *LessonCreationManager) CancelDialog(
-	adminTelegramID int64,
-) error {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	state, ok := l.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step == LessonStepCreating {
-		return ErrInvalidDialogStep
-	}
-
-	delete(l.states, adminTelegramID)
-	return nil
+func (m *LessonCreationManager) CancelDialog(adminTelegramID int64) error {
+	return m.dialogs.DeleteIf(adminTelegramID, func(state LessonCreationState) error {
+		if state.Step == LessonStepCreating {
+			return ErrInvalidDialogStep
+		}
+		return nil
+	})
 }
