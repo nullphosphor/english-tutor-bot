@@ -26,16 +26,7 @@ func (b *Bot) TodayLessonsHandler(
 			return c.Send("You aren't authorized to use this command.")
 		}
 
-		in := time.Now().In(cfg.TimeZone)
-		year, month, day := in.Year(), in.Month(), in.Day()
-		today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-		tomorrow := today.AddDate(0, 0, 1)
-
-		lessons, err := lessonService.GetLessonsByPeriod(
-			ctx,
-			today,
-			tomorrow,
-		)
+		lessons, err := getTodayLessons(ctx, lessonService, cfg, time.Now())
 		if err != nil {
 			return fmt.Errorf("get lessons: %w", err)
 		}
@@ -44,6 +35,29 @@ func (b *Bot) TodayLessonsHandler(
 
 		return c.Send(msg, menu)
 	})
+}
+
+func timeZone(cfg config.Config) *time.Location {
+	if cfg.TimeZone == nil {
+		return time.UTC
+	}
+	return cfg.TimeZone
+}
+
+func getTodayLessons(ctx context.Context, lessonService *service.LessonService, cfg config.Config, now time.Time) ([]domain.Lesson, error) {
+	location := timeZone(cfg)
+	local := now.In(location)
+	from := time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, location)
+	return lessonService.GetLessonsByPeriod(ctx, from, from.AddDate(0, 0, 1))
+}
+
+func editTodayLessons(ctx context.Context, c tele.Context, lessonService *service.LessonService, cfg config.Config) error {
+	lessons, err := getTodayLessons(ctx, lessonService, cfg, time.Now())
+	if err != nil {
+		return fmt.Errorf("get lessons: %w", err)
+	}
+	message, menu := buildLessonsMessage(lessons, cfg)
+	return c.Edit(message, menu)
 }
 
 func buildLessonsMessage(
@@ -71,7 +85,7 @@ func buildLessonsMessage(
 			durationText = duration.String()
 		}
 
-		lesson.DateTime = lesson.DateTime.In(cfg.TimeZone)
+		lesson.DateTime = lesson.DateTime.In(timeZone(cfg))
 
 		switch lesson.Status {
 		case domain.LessonStatusScheduled:
