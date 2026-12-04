@@ -317,10 +317,8 @@ func (b *Bot) CallbackHandler(
 				homeworkDomain.ID = state.HomeworkID
 				homeworkDomain.Version = state.Version
 
-				if _, errUpdateHomework := homeworkService.UpdateHomework(
-					ctx,
-					homeworkDomain,
-				); errUpdateHomework != nil {
+				updatedHomework, errUpdateHomework := homeworkService.UpdateHomework(ctx, homeworkDomain)
+				if errUpdateHomework != nil {
 
 					if errors.Is(errUpdateHomework, domain.ErrConflict) {
 						homeworkCreationManager.FinishCreation(adminTelegramID)
@@ -353,6 +351,14 @@ func (b *Bot) CallbackHandler(
 				}
 
 				homeworkCreationManager.FinishCreation(adminTelegramID)
+				b.notifyStudent(
+					ctx, studentService, updatedHomework.StudentID,
+					fmt.Sprintf(
+						"Your tutor updated your English homework.\n\nTitle: %s\nDescription: %s\nDeadline: %s",
+						updatedHomework.Title, updatedHomework.Description,
+						homeworkDeadlineLabel(cfg, updatedHomework.DueAt),
+					),
+				)
 
 				homeworks, errGetHomework := homeworkService.GetHomeworksByStudentID(
 					ctx,
@@ -458,6 +464,8 @@ func (b *Bot) CallbackHandler(
 					}
 					return fmt.Errorf("delete homework: %w", err)
 				}
+
+				b.notifyStudent(ctx, studentService, studentID, "Your tutor removed a homework assignment.")
 
 				homeworks, err := homeworkService.GetHomeworksByStudentID(
 					ctx,
@@ -769,11 +777,18 @@ func (b *Bot) CallbackHandler(
 					}
 					return fmt.Errorf("create homework: %w", err)
 				}
-				homeworkCreationManager.FinishCreation(
-					adminTelegramID,
+				homeworkCreationManager.FinishCreation(adminTelegramID)
+
+				deadlineText := homeworkDeadlineLabel(cfg, homework.DueAt)
+				b.notifyStudent(
+					ctx, studentService, homework.StudentID,
+					fmt.Sprintf(
+						"Your tutor assigned new English homework.\n\nTitle: %s\nDescription: %s\nDeadline: %s",
+						homework.Title, homework.Description, deadlineText,
+					),
 				)
 
-				deadlineText := ""
+				deadlineText = ""
 				if homework.DueAt == nil {
 					deadlineText = "Not specified"
 				} else {
@@ -859,6 +874,15 @@ func (b *Bot) CallbackHandler(
 
 				lessonCreationManager.LessonFinish(adminTelegramID)
 
+				b.notifyStudent(
+					ctx, studentService, lesson.StudentID,
+					fmt.Sprintf(
+						"Your tutor scheduled a new English lesson.\n\nDate: %s\nPlatform: %s\nMeeting URL: %s",
+						lesson.DateTime.In(cfg.TimeZone).Format("02-01-2006 15:04"),
+						lesson.Platform,
+						lesson.URL,
+					),
+				)
 				lesson.DateTime = lesson.DateTime.In(cfg.TimeZone)
 
 				message := fmt.Sprintf(
@@ -900,7 +924,8 @@ func (b *Bot) CallbackHandler(
 					return c.Send("Lesson ID must be a positive number.")
 				}
 
-				if _, err := lessonService.StartLesson(ctx, idLesson); err != nil {
+				startedLesson, err := lessonService.StartLesson(ctx, idLesson)
+				if err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Edit("Lesson not found", menu)
 					}
@@ -915,6 +940,7 @@ func (b *Bot) CallbackHandler(
 
 					return fmt.Errorf("lesson start: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, startedLesson.StudentID, "Your English lesson has started.")
 
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "finish_confirm":
@@ -928,7 +954,8 @@ func (b *Bot) CallbackHandler(
 					return c.Send("Lesson ID must be a positive number.")
 				}
 
-				if _, err := lessonService.FinishLesson(ctx, idLesson); err != nil {
+				finishedLesson, err := lessonService.FinishLesson(ctx, idLesson)
+				if err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Edit("Lesson not found", menu)
 					}
@@ -943,6 +970,7 @@ func (b *Bot) CallbackHandler(
 
 					return fmt.Errorf("lesson finish: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, finishedLesson.StudentID, "Your English lesson has been marked as completed.")
 
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_confirm":
