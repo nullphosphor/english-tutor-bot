@@ -1112,8 +1112,11 @@ func TestSubmitHomeworkAnswerHandler(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("Telegram API calls = %d, want tutor notification and student confirmation", len(got))
 	}
-	if message := sentText(t, got[0]); !strings.Contains(message, answer) || !strings.Contains(message, "Unit 5") {
+	if message := sentText(t, got[0]); !strings.Contains(message, "written answer") || !strings.Contains(message, "Unit 5") {
 		t.Errorf("tutor notification = %q", message)
+	}
+	if _, ok := got[0].params["reply_markup"]; !ok {
+		t.Error("tutor notification does not include the view-answer button")
 	}
 	if message := sentText(t, got[1]); !strings.Contains(message, "submitted successfully") {
 		t.Errorf("student confirmation = %q", message)
