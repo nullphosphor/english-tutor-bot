@@ -54,16 +54,7 @@ func processHomeworkReminders(
 			continue
 		}
 
-		when := "in about 24 hours"
-		if reminder.Type == domain.HomeworkReminder1Hour {
-			when = "in about 1 hour"
-		}
-		message := fmt.Sprintf(
-			"Homework deadline reminder: \"%s\" is due %s.\n\nDeadline: %s",
-			reminder.Title,
-			when,
-			reminder.DueAt.In(location).Format("02-01-2006 15:04"),
-		)
+		message := homeworkReminderMessage(reminder, location)
 		if _, sendErr := bot.Send(tele.ChatID(reminder.StudentTelegramID), message); sendErr != nil {
 			log.Printf("send homework reminder to student %d for homework %d: %v",
 				reminder.StudentTelegramID, reminder.HomeworkID, sendErr)
@@ -75,4 +66,17 @@ func processHomeworkReminders(
 			log.Printf("mark homework reminder sent for homework %d: %v", reminder.HomeworkID, err)
 		}
 	}
+}
+
+func homeworkReminderMessage(reminder domain.HomeworkReminder, location *time.Location) string {
+	when := "in about 24 hours"
+	if reminder.Type == domain.HomeworkReminder1Hour {
+		when = "in about 1 hour"
+	}
+	return fmt.Sprintf(
+		"Homework deadline reminder: \"%s\" is due %s.\n\nDeadline: %s",
+		reminder.Title,
+		when,
+		reminder.DueAt.In(location).Format("02-01-2006 15:04"),
+	)
 }
