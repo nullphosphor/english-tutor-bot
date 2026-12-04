@@ -919,8 +919,6 @@ func (b *Bot) CallbackHandler(
 
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_no":
-				menu := &tele.ReplyMarkup{}
-
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "student_invite_approve":
 				menu := &tele.ReplyMarkup{}
