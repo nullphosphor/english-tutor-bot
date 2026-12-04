@@ -2,6 +2,7 @@ package domain
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -68,6 +69,15 @@ func TestLessonValidate(t *testing.T) {
 			prepare: func() Lesson {
 				lesson := validLesson()
 				lesson.URL = "   "
+				return lesson
+			},
+			wantErr: true,
+		},
+		{
+			name: "URL exceeds maximum length",
+			prepare: func() Lesson {
+				lesson := validLesson()
+				lesson.URL = "https://zoom.us/" + strings.Repeat("x", 2048)
 				return lesson
 			},
 			wantErr: true,
