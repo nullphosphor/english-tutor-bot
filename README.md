@@ -218,6 +218,7 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | Command | Access | Description |
 |---|---|---|
 | `/start` | Everyone | Open the appropriate menu based on the user's role. |
+| `/help` | Everyone | Show commands and usage guidance for the user's role. |
 | `/create_invite <student name>` | Tutor | Generate a student registration invitation. |
 | `/create_lesson` | Tutor | Start creating a lesson. |
 | `/create_homework` | Tutor | Start assigning homework. |
