@@ -65,6 +65,9 @@ func buildHomeworkDetails(cfg config.Config, hw domain.Homework) string {
 	if reviewed := homeworkTimestampLabel(cfg, hw.ReviewedAt); reviewed != "" {
 		fmt.Fprintf(&builder, "\nReviewed: %s", reviewed)
 	}
+	if feedback := strings.TrimSpace(hw.ReviewFeedback); feedback != "" {
+		fmt.Fprintf(&builder, "\nTutor feedback: %s", feedback)
+	}
 	return builder.String()
 }
 
