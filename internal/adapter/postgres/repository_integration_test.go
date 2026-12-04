@@ -554,6 +554,19 @@ func TestHomeworkRepositorySubmissionAndReviewLifecycle(t *testing.T) {
 	if loaded.SubmissionText != answer {
 		t.Fatalf("loaded SubmissionText = %q, want %q", loaded.SubmissionText, answer)
 	}
+	listed, err := homeworkRepo.GetHomeworksByStudentID(ctx, student.ID)
+	if err != nil {
+		t.Fatalf("GetHomeworksByStudentID() after written submission: %v", err)
+	}
+	foundAnswer := false
+	for _, item := range listed {
+		if item.ID == homework.ID && item.SubmissionText == answer {
+			foundAnswer = true
+		}
+	}
+	if !foundAnswer {
+		t.Fatal("student homework list did not include the written answer")
+	}
 	if _, err := homeworkRepo.SubmitHomework(ctx, homework.ID, student.ID, homework.Version); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("SubmitHomework() repeated/stale error = %v, want %v", err, domain.ErrConflict)
 	}
