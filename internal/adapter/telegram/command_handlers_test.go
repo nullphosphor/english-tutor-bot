@@ -904,3 +904,85 @@ func TestRenameStudentHandler(t *testing.T) {
 		}
 	})
 }
+
+type commandRescheduleRepositoryStub struct {
+	lesson    domain.Lesson
+	getErr    error
+	updateErr error
+	updated   domain.Lesson
+}
+
+func (s *commandRescheduleRepositoryStub) GetLessonByID(context.Context, int64) (domain.Lesson, error) {
+	return s.lesson, s.getErr
+}
+
+func (s *commandRescheduleRepositoryStub) RescheduleLesson(_ context.Context, lesson domain.Lesson) (domain.Lesson, error) {
+	if s.updateErr != nil {
+		return domain.Lesson{}, s.updateErr
+	}
+	s.updated = lesson
+	lesson.Version++
+	return lesson, nil
+}
+
+func TestRescheduleLessonHandler(t *testing.T) {
+	t.Run("reschedules lesson", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		lesson := domain.NewLesson(
+			42,
+			time.Date(2027, time.March, 10, 12, 0, 0, 0, time.UTC),
+			"Zoom",
+			"https://zoom.us/j/123",
+		)
+		lesson.ID = 17
+		lesson.Version = 1
+		repository := &commandRescheduleRepositoryStub{lesson: lesson}
+		bot.RescheduleLessonHandler(
+			context.Background(),
+			service.NewLessonRescheduleService(repository),
+			config.Config{TimeZone: time.UTC},
+			commandHandlerAdminID,
+		)
+
+		err := bot.Trigger(
+			"/reschedule_lesson",
+			tele.NewContext(bot.Bot, newCommandMessageUpdate(
+				commandHandlerAdminID,
+				"/reschedule_lesson 17 11-03-2027 14:30",
+				"17 11-03-2027 14:30",
+			)),
+		)
+		if err != nil {
+			t.Fatalf("trigger /reschedule_lesson: %v", err)
+		}
+		if !repository.updated.DateTime.Equal(time.Date(2027, time.March, 11, 14, 30, 0, 0, time.UTC)) {
+			t.Fatalf("new lesson date = %v", repository.updated.DateTime)
+		}
+		if message := sentText(t, calls()[0]); !strings.Contains(message, "rescheduled successfully") {
+			t.Fatalf("response = %q", message)
+		}
+	})
+
+	t.Run("rejects malformed command", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		repository := &commandRescheduleRepositoryStub{}
+		bot.RescheduleLessonHandler(
+			context.Background(),
+			service.NewLessonRescheduleService(repository),
+			config.Config{TimeZone: time.UTC},
+			commandHandlerAdminID,
+		)
+		if err := bot.Trigger(
+			"/reschedule_lesson",
+			tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/reschedule_lesson", "")),
+		); err != nil {
+			t.Fatalf("trigger malformed reschedule: %v", err)
+		}
+		if message := sentText(t, calls()[0]); !strings.HasPrefix(message, "Usage:") {
+			t.Fatalf("response = %q, want usage hint", message)
+		}
+		if repository.updated.ID != 0 {
+			t.Fatal("repository called for malformed command")
+		}
+	})
+}
