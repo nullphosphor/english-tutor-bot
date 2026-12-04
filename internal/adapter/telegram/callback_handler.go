@@ -788,14 +788,6 @@ func (b *Bot) CallbackHandler(
 					),
 				)
 
-				deadlineText = ""
-				if homework.DueAt == nil {
-					deadlineText = "Not specified"
-				} else {
-					in := homework.DueAt.In(cfg.TimeZone)
-					deadlineText = in.Format("02-01-2006 15:04")
-				}
-
 				message := fmt.Sprintf(
 					"The homework was successfully created!\n\n"+
 						"Title: %s\n"+
