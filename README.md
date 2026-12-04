@@ -347,4 +347,4 @@ The application can also be stopped and restarted without manually managing the 
 
 ## License
 
-No license has been specified yet.
+This project is licensed under the [MIT License](LICENSE).
