@@ -1148,3 +1148,49 @@ func TestSubmitHomeworkAnswerHandlerRejectsAnotherStudentsHomework(t *testing.T)
 		t.Fatal("homework belonging to another student must not be submitted")
 	}
 }
+
+func TestHelpHandlerShowsTutorCommands(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	bot.HelpHandler(context.Background(), nil, commandHandlerAdminID)
+	if err := bot.Trigger(
+		"/help",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/help", "")),
+	); err != nil {
+		t.Fatalf("trigger tutor /help: %v", err)
+	}
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	message := sentText(t, got[0])
+	for _, want := range []string{"/create_lesson", "/create_homework", "/stats", "/cancel"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("help message = %q, want it to contain %q", message, want)
+		}
+	}
+}
+
+func TestHelpHandlerShowsStudentCommands(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const studentTelegramID int64 = 9303
+	studentService := service.NewStudentService(startStudentRepositoryStub{
+		student: domain.Student{ID: 53, TelegramID: studentTelegramID, Name: "Alex", IsActive: true},
+	})
+	bot.HelpHandler(context.Background(), studentService, commandHandlerAdminID)
+	if err := bot.Trigger(
+		"/help",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/help", "")),
+	); err != nil {
+		t.Fatalf("trigger student /help: %v", err)
+	}
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	message := sentText(t, got[0])
+	for _, want := range []string{"/start", "/submit_answer", "My progress"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("help message = %q, want it to contain %q", message, want)
+		}
+	}
+}
