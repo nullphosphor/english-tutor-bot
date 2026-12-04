@@ -108,19 +108,16 @@ func addHomeworkPageNavigation(
 		return nil
 	}
 
-	var buttons []tele.Btn
+	var rows []tele.Row
 	if page > 0 {
 		args := append(append([]string(nil), extra...), strconv.Itoa(page-1))
-		buttons = append(buttons, menu.Data("← Previous", callback, args...))
+		rows = append(rows, menu.Row(menu.Data("← Previous", callback, args...)))
 	}
 	if page+1 < pageCount {
 		args := append(append([]string(nil), extra...), strconv.Itoa(page+1))
-		buttons = append(buttons, menu.Data("Next →", callback, args...))
+		rows = append(rows, menu.Row(menu.Data("Next →", callback, args...)))
 	}
-	if len(buttons) == 0 {
-		return nil
-	}
-	return []tele.Row{menu.Row(buttons...)}
+	return rows
 }
 
 func buildStudentHomeworkMessage(
