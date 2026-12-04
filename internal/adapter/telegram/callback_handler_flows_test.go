@@ -188,6 +188,14 @@ func (s *callbackFlowHomeworkRepositoryStub) GetHomeworksByStudentID(_ context.C
 	return s.homeworks, s.getHomeworksErr
 }
 
+func (s *callbackFlowHomeworkRepositoryStub) SubmitHomework(_ context.Context, _, _, _ int64) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+
+func (s *callbackFlowHomeworkRepositoryStub) ReviewHomework(_ context.Context, _, _ int64) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+
 func (s *callbackFlowHomeworkRepositoryStub) UpdateHomework(_ context.Context, homework domain.Homework) (domain.Homework, error) {
 	s.updateHomeworkCalls++
 	s.gotUpdatedHomework = homework

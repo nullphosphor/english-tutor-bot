@@ -4,11 +4,30 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/config"
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
 	tele "gopkg.in/telebot.v4"
 )
+
+func homeworkStatusLabel(status domain.HomeworkStatus) string {
+	switch status {
+	case "", domain.HomeworkStatusPending:
+		return "Not completed"
+	case domain.HomeworkStatusSubmitted:
+		return "Submitted — awaiting tutor review"
+	case domain.HomeworkStatusReviewed:
+		return "Reviewed by tutor"
+	default:
+		return "Unknown status"
+	}
+}
+
+func homeworkTimestampLabel(cfg config.Config, value *time.Time) string {
+	if value == nil { return "" }
+	return value.In(cfg.TimeZone).Format("02-01-2006 15:04")
+}
 
 func buildStudentHomeworkMessage(
 	cfg config.Config,
@@ -16,40 +35,35 @@ func buildStudentHomeworkMessage(
 	backButtonText, backCallback string,
 ) (string, *tele.ReplyMarkup) {
 	menu := &tele.ReplyMarkup{}
-	backBtn := menu.Data(backButtonText, backCallback)
-	menu.Inline(
-		tele.Row{backBtn},
-	)
-
 	if len(homework) == 0 {
+		menu.Inline(menu.Row(menu.Data(backButtonText, backCallback)))
 		return "You don't have any homework yet.", menu
 	}
 
 	result := make([]string, 0, len(homework))
+	var homeworkRows []tele.Row
 	for _, hw := range homework {
-		deadlineText := ""
-		if hw.DueAt == nil {
-			deadlineText = "Not specified"
-		} else {
-			in := hw.DueAt.In(cfg.TimeZone)
-			deadlineText = in.Format("02-01-2006 15:04")
-		}
-
+		deadlineText := "Not specified"
+		if hw.DueAt != nil { deadlineText = hw.DueAt.In(cfg.TimeZone).Format("02-01-2006 15:04") }
 		msg := fmt.Sprintf(
-			"Title: %s\n"+
-				"Description: %s\n"+
-				"Deadline: %s\n",
-			hw.Title,
-			hw.Description,
-			deadlineText,
+			"Title: %s\nDescription: %s\nDeadline: %s\nStatus: %s",
+			hw.Title, hw.Description, deadlineText, homeworkStatusLabel(hw.Status),
 		)
+		if value := homeworkTimestampLabel(cfg, hw.SubmittedAt); value != "" { msg += "\nSubmitted: " + value }
+		if value := homeworkTimestampLabel(cfg, hw.ReviewedAt); value != "" { msg += "\nReviewed: " + value }
 		result = append(result, msg)
+
+		if hw.Status == "" || hw.Status == domain.HomeworkStatusPending {
+			homeworkRows = append(homeworkRows, menu.Row(
+				menu.Data("Mark as completed", "homework_submit", strconv.FormatInt(hw.ID, 10), strconv.FormatInt(hw.Version, 10)),
+			))
+		}
 	}
+	homeworkRows = append(homeworkRows, menu.Row(menu.Data(backButtonText, backCallback)))
+	menu.Inline(homeworkRows...)
 	response := []string{"Here are your homework assignments\n"}
 	response = append(response, result...)
-	message := strings.Join(response, "\n")
-
-	return message, menu
+	return strings.Join(response, "\n\n"), menu
 }
 
 func buildAdminStudentHomeworkMessage(
@@ -58,11 +72,8 @@ func buildAdminStudentHomeworkMessage(
 ) (string, *tele.ReplyMarkup) {
 	menu := &tele.ReplyMarkup{}
 	backBtn := menu.Data("Back to students", "manage_homework")
-
 	if len(homework) == 0 {
-		menu.Inline(
-			menu.Row(backBtn),
-		)
+		menu.Inline(menu.Row(backBtn))
 		return "This student doesn't have any homework yet.", menu
 	}
 
@@ -72,44 +83,33 @@ func buildAdminStudentHomeworkMessage(
 		id := strconv.FormatInt(hw.ID, 10)
 		studentID := strconv.FormatInt(hw.StudentID, 10)
 		version := strconv.FormatInt(hw.Version, 10)
-
-		deadlineText := ""
-		if hw.DueAt == nil {
-			deadlineText = "Not specified"
-		} else {
-			in := hw.DueAt.In(cfg.TimeZone)
-			deadlineText = in.Format("02-01-2006 15:04")
-		}
-
-		editBtn := menu.Data("Edit", "homework_edit", id, studentID, version)
-		deleteBtn := menu.Data("Delete", "homework_delete", id, studentID, version)
-
-		row := menu.Row(
-			editBtn, deleteBtn,
-		)
-
+		deadlineText := "Not specified"
+		if hw.DueAt != nil { deadlineText = hw.DueAt.In(cfg.TimeZone).Format("02-01-2006 15:04") }
 		msg := fmt.Sprintf(
-			"Title: %s\n"+
-				"Description: %s\n"+
-				"Deadline: %s\n",
-			hw.Title,
-			hw.Description,
-			deadlineText,
+			"Title: %s\nDescription: %s\nDeadline: %s\nStatus: %s",
+			hw.Title, hw.Description, deadlineText, homeworkStatusLabel(hw.Status),
 		)
+		if value := homeworkTimestampLabel(cfg, hw.SubmittedAt); value != "" { msg += "\nSubmitted: " + value }
+		if value := homeworkTimestampLabel(cfg, hw.ReviewedAt); value != "" { msg += "\nReviewed: " + value }
 		result = append(result, msg)
-		homeworkRows = append(homeworkRows, row)
+
+		switch hw.Status {
+		case "", domain.HomeworkStatusPending:
+			homeworkRows = append(homeworkRows, menu.Row(
+				menu.Data("Edit", "homework_edit", id, studentID, version),
+				menu.Data("Delete", "homework_delete", id, studentID, version),
+			))
+		case domain.HomeworkStatusSubmitted:
+			homeworkRows = append(homeworkRows, menu.Row(
+				menu.Data("Confirm review", "homework_review", id, studentID, version),
+			))
+		}
 	}
 	homeworkRows = append(homeworkRows, menu.Row(backBtn))
-
+	menu.Inline(homeworkRows...)
 	response := []string{"Here are your homework assignments\n"}
 	response = append(response, result...)
-	message := strings.Join(response, "\n")
-
-	menu.Inline(
-		homeworkRows...,
-	)
-
-	return message, menu
+	return strings.Join(response, "\n\n"), menu
 }
 
 func buildAdminHomeworkEditMenu(
@@ -122,7 +122,6 @@ func buildAdminHomeworkEditMenu(
 	editDeadlineBtn := menu.Data("Change deadline", "homework_edit_due")
 	reviewChangesBtn := menu.Data("Review changes", "homework_review_changes")
 	cancelBtn := menu.Data("Cancel", "homework_cancel")
-
 	menu.Inline(
 		menu.Row(editTitleBtn),
 		menu.Row(editDescriptionBtn),
@@ -130,24 +129,11 @@ func buildAdminHomeworkEditMenu(
 		menu.Row(reviewChangesBtn),
 		menu.Row(cancelBtn),
 	)
-
-	deadlineText := ""
-	if state.DueAt == nil {
-		deadlineText = "Not specified"
-	} else {
-		in := state.DueAt.In(cfg.TimeZone)
-		deadlineText = in.Format("02-01-2006 15:04")
-	}
-
+	deadlineText := "Not specified"
+	if state.DueAt != nil { deadlineText = state.DueAt.In(cfg.TimeZone).Format("02-01-2006 15:04") }
 	msg := fmt.Sprintf(
-		"Edit homework\n\n"+
-			"Title: %s\n"+
-			"Description: %s\n"+
-			"Deadline: %s",
-		state.Title,
-		state.Description,
-		deadlineText,
+		"Edit homework\n\nTitle: %s\nDescription: %s\nDeadline: %s",
+		state.Title, state.Description, deadlineText,
 	)
-
 	return msg, menu
 }

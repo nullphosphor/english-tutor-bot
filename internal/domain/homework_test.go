@@ -126,3 +126,20 @@ func TestHomeworkValidateCountsRunes(t *testing.T) {
 		t.Fatalf("Validate() should accept maximum rune lengths, got %v", err)
 	}
 }
+
+func TestHomeworkStatusIsValid(t *testing.T) {
+	tests := []struct {
+		status HomeworkStatus
+		want bool
+	}{
+		{HomeworkStatusPending, true},
+		{HomeworkStatusSubmitted, true},
+		{HomeworkStatusReviewed, true},
+		{HomeworkStatus("unknown"), false},
+	}
+	for _, tt := range tests {
+		if got := tt.status.IsValid(); got != tt.want {
+			t.Errorf("HomeworkStatus(%q).IsValid() = %t, want %t", tt.status, got, tt.want)
+		}
+	}
+}

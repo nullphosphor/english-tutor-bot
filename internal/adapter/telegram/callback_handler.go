@@ -61,6 +61,11 @@ func (b *Bot) CallbackHandler(
 			switch button {
 			case "":
 				return c.Send("invalid button.")
+			case "homework_review":
+				return b.handleHomeworkReview(
+					ctx, c, homeworkService, studentService, cfg,
+					callbackPayload, callbackPayload2, callbackPayload3,
+				)
 			case "homework_edit":
 				homeworkID, err := strconv.ParseInt(callbackPayload, 10, 64)
 				if err != nil {
@@ -1194,6 +1199,11 @@ func (b *Bot) CallbackHandler(
 				)
 
 				return c.Edit(message, menu)
+			case "homework_submit":
+				return b.handleHomeworkSubmission(
+					ctx, c, homeworkService, student, cfg, adminTelegramID,
+					callbackPayload, callbackPayload2,
+				)
 			case "my_homework":
 				homeworks, err := homeworkService.GetHomeworksByStudentID(
 					ctx,
