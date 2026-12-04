@@ -294,7 +294,7 @@ func TestStudentListsArePaginated(t *testing.T) {
 		students[:8], 0, "Active students", "Deactivate",
 		"student_deactivate", "students_active_page",
 	)
-	if !strings.Contains(activeMessage, "Student H") || strings.Contains(activeMessage, "Student I") {
+	if !strings.Contains(activeMessage, "Student name: Student H") || strings.Contains(activeMessage, "Student name: Student I") {
 		t.Fatalf("active list page has unexpected content: %q", activeMessage)
 	}
 	if activeMenu == nil {
@@ -305,7 +305,7 @@ func TestStudentListsArePaginated(t *testing.T) {
 		students[8:], 0, "Inactive students", "Activate",
 		"student_activate", "students_inactive_page",
 	)
-	if !strings.Contains(inactiveMessage, "Student I") || strings.Contains(inactiveMessage, "Student J") {
+	if !strings.Contains(inactiveMessage, "Student name: Student I") || strings.Contains(inactiveMessage, "Student name: Student J") {
 		t.Fatalf("inactive list page has unexpected content: %q", inactiveMessage)
 	}
 	if inactiveMenu == nil {
@@ -313,10 +313,10 @@ func TestStudentListsArePaginated(t *testing.T) {
 	}
 
 	homeworkMessage, homeworkMenu := buildStudentsHomeworkMessageAtPage(students, 1)
-	if !strings.Contains(homeworkMessage, "Student I") || !strings.Contains(homeworkMessage, "Student J") {
+	if !strings.Contains(homeworkMessage, "Student name: Student I") || !strings.Contains(homeworkMessage, "Student name: Student J") {
 		t.Fatalf("student homework selection page has unexpected content: %q", homeworkMessage)
 	}
-	if strings.Contains(homeworkMessage, "Student A") || homeworkMenu == nil {
+	if strings.Contains(homeworkMessage, "Student name: Student A") || homeworkMenu == nil {
 		t.Fatalf("student homework page should only contain second page: %q", homeworkMessage)
 	}
 }
