@@ -76,4 +76,11 @@ func (b *Bot) RegisterHandlers(
 		inviteManager,
 		adminTelegramID,
 	)
+
+	b.CancelDialogHandler(
+		lessonManager,
+		homeworkCreationManager,
+		inviteManager,
+		adminTelegramID,
+	)
 }
