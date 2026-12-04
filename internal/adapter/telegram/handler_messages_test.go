@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -462,5 +463,25 @@ func TestBuildHomeworkFeedbackMessage(t *testing.T) {
 	}
 	if menu == nil {
 		t.Fatal("feedback message menu is nil")
+	}
+}
+
+
+func TestStudentHomeworkListAddsFeedbackButtonForReviewedHomework(t *testing.T) {
+	homework := []domain.Homework{{
+		ID: 88,
+		Version: 4,
+		Title: "Unit 8",
+		Description: "Complete the exercises",
+		Status: domain.HomeworkStatusReviewed,
+		ReviewFeedback: "Good work.",
+	}}
+	_, menu := buildStudentHomeworkMessage(testTelegramConfig(), homework, "Back", "main_menu")
+	encoded, err := json.Marshal(menu)
+	if err != nil {
+		t.Fatalf("marshal homework menu: %v", err)
+	}
+	if !strings.Contains(string(encoded), "homework_view_feedback") {
+		t.Fatalf("reviewed homework menu does not include feedback button: %s", encoded)
 	}
 }
