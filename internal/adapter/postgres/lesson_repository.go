@@ -368,14 +368,20 @@ func (r *LessonRepository) GetDueReminders(
 				ELSE '24h'
 			END AS reminder_type,
 			(
-				l.reminder_24h_student_sent_at IS NOT NULL
-				OR l.reminder_1h_student_sent_at IS NOT NULL
+				CASE
+					WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN l.reminder_1h_student_sent_at IS NOT NULL
+					ELSE l.reminder_24h_student_sent_at IS NOT NULL
+				END
 				OR COALESCE(student_retry.stopped_at IS NOT NULL, FALSE)
 				OR COALESCE(student_retry.next_attempt_at > $1, FALSE)
 			) AS student_sent,
 			(
-				l.reminder_24h_tutor_sent_at IS NOT NULL
-				OR l.reminder_1h_tutor_sent_at IS NOT NULL
+				CASE
+					WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN l.reminder_1h_tutor_sent_at IS NOT NULL
+					ELSE l.reminder_24h_tutor_sent_at IS NOT NULL
+				END
 				OR COALESCE(tutor_retry.stopped_at IS NOT NULL, FALSE)
 				OR COALESCE(tutor_retry.next_attempt_at > $1, FALSE)
 			) AS tutor_sent
@@ -567,6 +573,7 @@ func (r *LessonRepository) RescheduleLesson(
 	lesson domain.Lesson,
 ) (domain.Lesson, error) {
 	query := `
+	WITH updated AS (
 		UPDATE public.lessons
 		SET date_time = $1,
 			version = version + 1,
@@ -576,7 +583,17 @@ func (r *LessonRepository) RescheduleLesson(
 			reminder_1h_tutor_sent_at = NULL
 		WHERE id = $2 AND version = $3 AND status = 'scheduled'
 		RETURNING id, student_id, date_time, started_at, finished_at,
-			meeting_app, meeting_url, status, created_at, version;
+			meeting_app, meeting_url, status, created_at, version
+	),
+	cleared AS (
+		DELETE FROM public.lesson_reminder_retries r
+		USING updated u
+		WHERE r.lesson_id = u.id
+		RETURNING r.lesson_id
+	)
+	SELECT id, student_id, date_time, started_at, finished_at,
+		meeting_app, meeting_url, status, created_at, version
+	FROM updated;
 	`
 
 	var updated domain.Lesson

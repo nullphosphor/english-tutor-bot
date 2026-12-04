@@ -162,17 +162,36 @@ func (r *HomeworkRepository) UpdateHomework(
 	homework domain.Homework,
 ) (domain.Homework, error) {
 	query := `
-	UPDATE public.homeworks
-	SET title=$1,
-		description=$2,
-		due_at=$3,
-		version=version+1,
-		reminder_24h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_24h_student_sent_at END,
-		reminder_24h_tutor_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_24h_tutor_sent_at END,
-		reminder_1h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_student_sent_at END,
-		reminder_1h_tutor_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_tutor_sent_at END
-	WHERE id=$4 AND version=$5 AND status='pending'
-	RETURNING id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at, review_feedback;
+	WITH previous AS MATERIALIZED (
+		SELECT id, due_at
+		FROM public.homeworks
+		WHERE id=$4 AND version=$5 AND status='pending'
+	),
+	updated AS (
+		UPDATE public.homeworks AS h
+		SET title=$1,
+			description=$2,
+			due_at=$3,
+			version=h.version+1,
+			reminder_24h_student_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_24h_student_sent_at END,
+			reminder_24h_tutor_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_24h_tutor_sent_at END,
+			reminder_1h_student_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_1h_student_sent_at END,
+			reminder_1h_tutor_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_1h_tutor_sent_at END
+		FROM previous p
+		WHERE h.id=p.id
+		RETURNING h.id, h.student_id, h.version, h.title, h.description,
+			h.submission_text, h.due_at, h.created_at, h.status,
+			h.submitted_at, h.reviewed_at, h.review_feedback
+	),
+	cleared AS (
+		DELETE FROM public.homework_reminder_retries r
+		USING previous p, updated u
+		WHERE r.homework_id=u.id AND p.due_at IS DISTINCT FROM u.due_at
+		RETURNING r.homework_id
+	)
+	SELECT id, student_id, version, title, description, submission_text,
+		due_at, created_at, status, submitted_at, reviewed_at, review_feedback
+	FROM updated;
 	`
 
 	row := r.pool.QueryRow(
@@ -345,14 +364,20 @@ func (r *HomeworkRepository) GetDueHomeworkReminders(
 				ELSE '24h'
 			END AS reminder_type,
 			(
-				h.reminder_24h_student_sent_at IS NOT NULL
-				OR h.reminder_1h_student_sent_at IS NOT NULL
+				CASE
+					WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN h.reminder_1h_student_sent_at IS NOT NULL
+					ELSE h.reminder_24h_student_sent_at IS NOT NULL
+				END
 				OR COALESCE(student_retry.stopped_at IS NOT NULL, FALSE)
 				OR COALESCE(student_retry.next_attempt_at > $1, FALSE)
 			) AS student_sent,
 			(
-				h.reminder_24h_tutor_sent_at IS NOT NULL
-				OR h.reminder_1h_tutor_sent_at IS NOT NULL
+				CASE
+					WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN h.reminder_1h_tutor_sent_at IS NOT NULL
+					ELSE h.reminder_24h_tutor_sent_at IS NOT NULL
+				END
 				OR COALESCE(tutor_retry.stopped_at IS NOT NULL, FALSE)
 				OR COALESCE(tutor_retry.next_attempt_at > $1, FALSE)
 			) AS tutor_sent
