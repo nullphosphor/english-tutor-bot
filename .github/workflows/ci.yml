@@ -39,14 +39,29 @@ jobs:
           go-version-file: go.mod
           cache: true
 
+      - name: Check Go formatting
+        run: |
+          files="$(gofmt -l $(git ls-files '*.go'))"
+          if [ -n "$files" ]; then
+            echo "Go files need gofmt:"
+            echo "$files"
+            exit 1
+          fi
+
       - name: Run tests
         run: go test ./...
+
+      - name: Run race-enabled tests
+        run: go test -race ./...
 
       - name: Run go vet
         run: go vet ./...
 
       - name: Build
         run: go build ./...
+
+      - name: Build Docker image
+        run: docker build -f cmd/bot/Dockerfile -t english-tutor-bot:ci .
 
       - name: Validate operational Make targets
         run: |

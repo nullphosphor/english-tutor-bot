@@ -282,3 +282,20 @@ func TestLessonServiceLifecyclePropagatesErrors(t *testing.T) {
 		t.Fatalf("StartLesson() update error = %v, want wrapped %v", err, wantErr)
 	}
 }
+
+ 
+func TestLessonServiceRejectsPastCreationTime(t *testing.T) {
+	now := time.Date(2027, time.January, 10, 12, 0, 0, 0, time.UTC)
+	repository := &lessonRepositoryStub{}
+	lessonService := NewLessonService(repository)
+	lessonService.now = func() time.Time { return now }
+
+	lesson := newValidLesson()
+	lesson.DateTime = now.Add(-time.Minute)
+	if _, err := lessonService.CreateLesson(context.Background(), lesson); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("CreateLesson() error = %v, want %v", err, domain.ErrInvalidArgument)
+	}
+	if repository.createCalls != 0 {
+		t.Fatal("repository called for a past lesson")
+	}
+}

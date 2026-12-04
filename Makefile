@@ -6,7 +6,7 @@ BACKUP_FILE ?=
 
 .PHONY: up start down stop restart ps logs
 .PHONY: migrate-up migrate-down migrate-down-all migrate-version migrate-create
-.PHONY: migrate-up-local migrate-down-local rollback bot-run test vet build check
+.PHONY: migrate-up-local migrate-down-local rollback bot-run test race-test vet build check
 .PHONY: db-backup db-restore
 
 # Build the bot image, apply pending migrations, and start PostgreSQL + bot.
@@ -91,13 +91,16 @@ bot-run:
 test:
 	go test ./...
 
+race-test:
+	go test -race ./...
+
 vet:
 	go vet ./...
 
 build:
 	go build ./...
 
-check: test vet build
+check: test race-test vet build
 
 
 # Create a compressed, consistent PostgreSQL backup on the host.

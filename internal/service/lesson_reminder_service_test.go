@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"strings"
 	"time"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
@@ -13,8 +14,12 @@ type lessonReminderRepositoryStub struct {
 	reminders []domain.LessonReminder
 	getErr    error
 	markErr   error
+	failErr   error
 	getCalls  int
 	markCalls int
+	failCalls int
+	lastError string
+	failedAt  time.Time
 	lessonID  int64
 	kind      domain.LessonReminderType
 	recipient domain.LessonReminderRecipient
@@ -103,6 +108,59 @@ func TestLessonReminderServiceMarkReminderSent(t *testing.T) {
 	} {
 		if err := service.MarkReminderSent(context.Background(), test.lessonID, test.kind, domain.LessonReminderStudent, test.sentAt); !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("MarkReminderSent(%d, %q) error = %v, want %v", test.lessonID, test.kind, err, domain.ErrInvalidArgument)
+		}
+	}
+}
+
+ 
+func (s *lessonReminderRepositoryStub) MarkReminderFailed(
+	_ context.Context,
+	lessonID int64,
+	kind domain.LessonReminderType,
+	recipient domain.LessonReminderRecipient,
+	failedAt time.Time,
+	lastError string,
+) error {
+	s.failCalls++
+	s.lessonID, s.kind, s.recipient = lessonID, kind, recipient
+	s.failedAt, s.lastError = failedAt, lastError
+	return s.failErr
+}
+
+func TestLessonReminderServiceMarkReminderFailed(t *testing.T) {
+	now := time.Now()
+	repository := &lessonReminderRepositoryStub{}
+	reminderService := NewLessonReminderService(repository)
+	if err := reminderService.MarkReminderFailed(
+		context.Background(), 7, domain.LessonReminder1Hour,
+		domain.LessonReminderStudent, now, "temporary failure",
+	); err != nil {
+		t.Fatalf("MarkReminderFailed() error = %v", err)
+	}
+	if repository.failCalls != 1 || repository.lessonID != 7 ||
+		repository.kind != domain.LessonReminder1Hour ||
+		repository.recipient != domain.LessonReminderStudent ||
+		!repository.failedAt.Equal(now) || repository.lastError != "temporary failure" {
+		t.Fatalf("unexpected failure repository call: %+v", repository)
+	}
+
+	for _, test := range []struct {
+		id int64
+		kind domain.LessonReminderType
+		at time.Time
+		message string
+	}{
+		{0, domain.LessonReminder1Hour, now, "error"},
+		{7, "unknown", now, "error"},
+		{7, domain.LessonReminder1Hour, time.Time{}, "error"},
+		{7, domain.LessonReminder1Hour, now, " "},
+		{7, domain.LessonReminder1Hour, now, strings.Repeat("x", 2001)},
+	} {
+		if err := reminderService.MarkReminderFailed(
+			context.Background(), test.id, test.kind,
+			domain.LessonReminderStudent, test.at, test.message,
+		); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("MarkReminderFailed() error = %v, want %v", err, domain.ErrInvalidArgument)
 		}
 	}
 }
