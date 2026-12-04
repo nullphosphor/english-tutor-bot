@@ -12,12 +12,13 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 
 - **Student management** — view active and inactive students, activate or deactivate accounts.
 - **Student invitations** — generate registration links with a 24-hour expiration period.
-- **Registration approval** — review and approve or reject incoming student registration requests.
+- **Registration approval** — review and approve or reject incoming student registration requests; students are notified of the decision.
 - **Lesson scheduling** — create lessons with a date, time, meeting platform, and meeting URL.
 - **Lesson lifecycle management** — start, finish, and cancel scheduled lessons.
 - **Daily schedule** — view lessons scheduled for the current day and track their duration.
 - **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
 - **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
+- **Paginated homework lists** — keep long assignment lists within Telegram's message-size limit.
 
 ### Student
 
@@ -220,6 +221,8 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | `/today` | Tutor | Display today's scheduled lessons. |
 
 Most other operations are available through inline keyboard menus.
+
+Interactive lesson, homework, and invitation creation dialogs expire after 30 minutes of inactivity. Start the corresponding command again if a dialog expires.
 
 ## Lesson Workflow
 
