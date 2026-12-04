@@ -170,3 +170,36 @@ func (si *StudentInviteService) RejectInvite(
 
 	return studentInvite, nil
 }
+
+
+// pendingRegistrationRepository is implemented by the PostgreSQL adapter.
+// The fallback keeps lightweight test doubles and alternate adapters usable.
+type pendingRegistrationRepository interface {
+	HasPendingRegistration(context.Context, int64) (bool, error)
+}
+
+func (si *StudentInviteService) HasPendingRegistration(
+	ctx context.Context,
+	telegramID int64,
+) (bool, error) {
+	if telegramID <= 0 {
+		return false, domain.ErrInvalidArgument
+	}
+	if repository, ok := si.studentInviteRepository.(pendingRegistrationRepository); ok {
+		pending, err := repository.HasPendingRegistration(ctx, telegramID)
+		if err != nil {
+			return false, fmt.Errorf("check pending registration: %w", err)
+		}
+		return pending, nil
+	}
+	invites, err := si.GetPendingInvites(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, invite := range invites {
+		if invite.RequesterTelegramID != nil && *invite.RequesterTelegramID == telegramID {
+			return true, nil
+		}
+	}
+	return false, nil
+}

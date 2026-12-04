@@ -112,6 +112,12 @@ func (r *StudentInviteRepository) RequestRegistration(
 				domain.ErrInviteUnavailable,
 			)
 		}
+		var pgError *pgconn.PgError
+		if errors.As(err, &pgError) &&
+			pgError.Code == "23505" &&
+			pgError.ConstraintName == "student_invites_one_pending_per_user_idx" {
+			return domain.StudentInvite{}, fmt.Errorf("registration already pending: %w", domain.ErrRegistrationPending)
+		}
 		return domain.StudentInvite{}, fmt.Errorf("scan request registration: %w", err)
 	}
 
@@ -126,7 +132,7 @@ func (r *StudentInviteRepository) GetPendingInvites(
 	status, expires_at, requested_at, decided_at, created_at
 	FROM public.student_invites 
 	WHERE status='pending'
-	ORDER BY requested_at;
+	ORDER BY requested_at ASC, id ASC;
 	`
 
 	rows, err := r.pool.Query(
@@ -308,4 +314,25 @@ func (r *StudentInviteRepository) RejectInvite(
 	}
 
 	return studentInviteModel, nil
+}
+
+
+// HasPendingRegistration checks one Telegram account without loading the full
+// pending-invitation list.
+func (r *StudentInviteRepository) HasPendingRegistration(
+	ctx context.Context,
+	telegramID int64,
+) (bool, error) {
+	const query = `
+		SELECT EXISTS (
+			SELECT 1
+			FROM public.student_invites
+			WHERE requester_telegram_id = $1 AND status = 'pending'
+		);
+	`
+	var exists bool
+	if err := r.pool.QueryRow(ctx, query, telegramID).Scan(&exists); err != nil {
+		return false, fmt.Errorf("check pending registration: %w", err)
+	}
+	return exists, nil
 }

@@ -16,16 +16,11 @@ func hasPendingRegistrationForTelegramID(
 	inviteService *service.StudentInviteService,
 	telegramID int64,
 ) (bool, error) {
-	invites, err := inviteService.GetPendingInvites(ctx)
+	pending, err := inviteService.HasPendingRegistration(ctx, telegramID)
 	if err != nil {
-		return false, fmt.Errorf("get pending registrations: %w", err)
+		return false, fmt.Errorf("check pending registration: %w", err)
 	}
-	for _, invite := range invites {
-		if invite.RequesterTelegramID != nil && *invite.RequesterTelegramID == telegramID {
-			return true, nil
-		}
-	}
-	return false, nil
+	return pending, nil
 }
 
 func (b *Bot) StartHandler(
@@ -72,6 +67,9 @@ func (b *Bot) StartHandler(
 					id,
 				)
 				if errInvite != nil {
+					if errors.Is(errInvite, domain.ErrRegistrationPending) {
+						return c.Send("Your registration request is already awaiting tutor approval.")
+					}
 					if errors.Is(errInvite, domain.ErrInviteUnavailable) {
 						pending, pendingErr := hasPendingRegistrationForTelegramID(ctx, studentInviteService, id)
 						if pendingErr != nil {
