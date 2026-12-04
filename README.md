@@ -407,7 +407,7 @@ The test database name must end in `_test`. If `DATABASE_URL` is also set, the t
 
 **Important:** Integration tests drop and recreate the application's tables in the database specified by `TEST_DATABASE_URL`. Use a dedicated, disposable test database. Never point `TEST_DATABASE_URL` at a database containing data you need to keep. The destructive setup requires the explicit `ALLOW_DESTRUCTIVE_TEST_DATABASE=1` opt-in.
 
-GitHub Actions checks Go formatting, runs the test suite with and without the race detector, runs `go vet`, builds the application and Docker image, and validates operational Make targets for pushes and pull requests. Its workflow provisions a separate PostgreSQL service for integration tests.
+GitHub Actions runs the test suite with and without the race detector, runs `go vet`, builds the application and Docker image, and validates operational Make targets for pushes and pull requests. Its workflow provisions a separate PostgreSQL service for integration tests.
 
 ## Deployment
 

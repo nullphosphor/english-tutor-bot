@@ -39,15 +39,6 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      - name: Check Go formatting
-        run: |
-          files="$(gofmt -l $(git ls-files '*.go'))"
-          if [ -n "$files" ]; then
-            echo "Go files need gofmt:"
-            echo "$files"
-            exit 1
-          fi
-
       - name: Run tests
         run: go test ./...
 

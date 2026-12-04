@@ -3,8 +3,8 @@ package service
 import (
 	"context"
 	"errors"
-	"testing"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
