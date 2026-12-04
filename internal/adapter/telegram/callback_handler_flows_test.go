@@ -55,21 +55,18 @@ type callbackFlowLessonRepositoryStub struct {
 	lessons            []domain.Lesson
 	upcomingLessons    []domain.Lesson
 	lessonCount        int64
-	activeLessonExists bool
 	getLessonErr       error
 	createLessonErr    error
 	updateLessonErr    error
 	getLessonsErr      error
 	getUpcomingErr     error
 	countLessonsErr    error
-	existsActiveErr    error
 	getLessonCalls     int
 	createLessonCalls  int
 	updateLessonCalls int
 	getLessonsCalls    int
 	getUpcomingCalls   int
 	countLessonsCalls  int
-	existsActiveCalls  int
 	gotLessonID        int64
 	gotStudentID       int64
 	gotFrom            time.Time
@@ -133,12 +130,6 @@ func (s *callbackFlowLessonRepositoryStub) UpdateLesson(_ context.Context, lesso
 		return s.updatedLesson, nil
 	}
 	return lesson, nil
-}
-
-func (s *callbackFlowLessonRepositoryStub) ExistsActiveLesson(_ context.Context, studentID int64, _ time.Time) (bool, error) {
-	s.existsActiveCalls++
-	s.gotStudentID = studentID
-	return s.activeLessonExists, s.existsActiveErr
 }
 
 type callbackFlowHomeworkRepositoryStub struct {
@@ -779,7 +770,7 @@ func TestCallbackHandlerAdminConfirmLessonCreation(t *testing.T) {
 				if err := manager.UpdatePlatform(id, "Zoom", LessonStepWaitingURL); err != nil { t.Fatal(err) }
 				if err := manager.UpdateURL(id, "https://zoom.us/j/123", LessonStepWaitingConfirm); err != nil { t.Fatal(err) }
 			},
-			repo: &callbackFlowLessonRepositoryStub{activeLessonExists: true},
+			repo: &callbackFlowLessonRepositoryStub{createLessonErr: domain.ErrDuplicateLesson},
 			wantMessage: "You already have an active lesson scheduled for this student at this time.",
 		},
 		{name: "missing dialog", wantMessage: "Please start by running /create_lesson."},
