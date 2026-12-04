@@ -114,9 +114,6 @@ func (m *HomeworkCreationManager) begin(adminTelegramID int64, editing bool) (Ho
 	var result HomeworkCreationState
 	err := m.dialogs.Update(adminTelegramID, func(state HomeworkCreationState) (HomeworkCreationState, error) {
 		if state.IsEditing != editing {
-			if editing {
-				return state, ErrNotEditing
-			}
 			return state, ErrInvalidDialogStep
 		}
 		expected := HomeworkStepWaitingConfirm
