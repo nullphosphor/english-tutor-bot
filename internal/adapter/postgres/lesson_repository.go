@@ -363,7 +363,7 @@ func (r *LessonRepository) GetDueReminders(
 			l.meeting_app,
 			l.meeting_url,
 			CASE
-				WHEN l.date_time <= $1 + INTERVAL '1 hour' THEN '1h'
+				WHEN l.date_time <= $1 + INTERVAL '65 minutes' THEN '1h'
 				ELSE '24h'
 			END AS reminder_type,
 			CASE
@@ -383,13 +383,13 @@ func (r *LessonRepository) GetDueReminders(
 			AND (
 				(l.reminder_24h_student_sent_at IS NULL
 					OR l.reminder_24h_tutor_sent_at IS NULL)
-					AND l.date_time > $1 + INTERVAL '1 hour'
-					AND l.date_time <= $1 + INTERVAL '24 hours'
+					AND l.date_time > $1 + INTERVAL '23 hours 55 minutes'
+					AND l.date_time <= $1 + INTERVAL '24 hours 5 minutes'
 				OR
 				((l.reminder_1h_student_sent_at IS NULL
 					OR l.reminder_1h_tutor_sent_at IS NULL)
-					AND l.date_time > $1
-					AND l.date_time <= $1 + INTERVAL '1 hour')
+					AND l.date_time > $1 + INTERVAL '55 minutes'
+					AND l.date_time <= $1 + INTERVAL '65 minutes')
 			)
 		ORDER BY l.date_time ASC, l.id ASC;
 	`
