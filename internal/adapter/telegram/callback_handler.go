@@ -1319,8 +1319,10 @@ func (b *Bot) CallbackHandler(
 
 				lessonBtn := menu.Data("My lessons", "my_lesson")
 				homeworkBtn := menu.Data("My homework", "my_homework")
+				progressBtn := menu.Data("My progress", "my_progress")
 				menu.Inline(
 					menu.Row(lessonBtn, homeworkBtn),
+					menu.Row(progressBtn),
 				)
 
 				message := fmt.Sprintf(
