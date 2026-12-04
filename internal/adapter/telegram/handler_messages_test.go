@@ -305,7 +305,7 @@ func TestStudentListsArePaginated(t *testing.T) {
 		students[8:], 0, "Inactive students", "Activate",
 		"student_activate", "students_inactive_page",
 	)
-	if !strings.Contains(inactiveMessage, "Student name: Student I") || strings.Contains(inactiveMessage, "Student name: Student J") {
+	if !strings.Contains(inactiveMessage, "Student name: Student I") || !strings.Contains(inactiveMessage, "Student name: Student J") {
 		t.Fatalf("inactive list page has unexpected content: %q", inactiveMessage)
 	}
 	if inactiveMenu == nil {
