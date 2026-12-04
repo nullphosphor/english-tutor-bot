@@ -526,28 +526,14 @@ func handleStudentInviteCreationMessage(
 	text := c.Text()
 	text = strings.TrimSpace(text)
 
-	invName := domain.StudentInvite{StudentName: text}
-
-	_, token, err := studentInviteService.CreateInvite(
-		ctx,
-		invName,
-	)
+	link, err := b.createStudentInviteLink(ctx, studentInviteService, text)
 	if err != nil {
-		if errors.Is(err, domain.ErrInvalidArgument) {
-			return c.Send("Invalid student name.", menu)
+		if message := inviteCreationErrorMessage(err); message != "" {
+			return c.Send(message, menu)
 		}
-
-		if errors.Is(err, domain.ErrAlreadyExists) {
-			return c.Send("Can't create a unique link. Please try again.", menu)
-		}
-
 		return fmt.Errorf("create invite: %w", err)
 	}
 
 	inviteManager.Finish(c.Sender().ID)
-
-	botUsername := b.Me.Username
-	response := fmt.Sprint("https://t.me/" + botUsername + "?start=" + token)
-
-	return c.Send(response)
+	return c.Send(link)
 }
