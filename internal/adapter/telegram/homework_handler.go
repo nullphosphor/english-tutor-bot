@@ -148,31 +148,25 @@ func buildHomeworkMessage(
 	}
 
 	if len(pages) > 1 {
-		var previous, next tele.Btn
+		var navigation []tele.Btn
 		if adminView {
 			studentID := strconv.FormatInt(homeworks[0].StudentID, 10)
 			if page > 1 {
-				previous = menu.Data("← Previous", "admin_homework_page", studentID, strconv.Itoa(page-1))
+				navigation = append(navigation, menu.Data("← Previous", "admin_homework_page", studentID, strconv.Itoa(page-1)))
 			}
 			if page < len(pages) {
-				next = menu.Data("Next →", "admin_homework_page", studentID, strconv.Itoa(page+1))
+				navigation = append(navigation, menu.Data("Next →", "admin_homework_page", studentID, strconv.Itoa(page+1)))
 			}
 		} else {
 			if page > 1 {
-				previous = menu.Data("← Previous", "homework_page", strconv.Itoa(page-1))
+				navigation = append(navigation, menu.Data("← Previous", "homework_page", strconv.Itoa(page-1)))
 			}
 			if page < len(pages) {
-				next = menu.Data("Next →", "homework_page", strconv.Itoa(page+1))
+				navigation = append(navigation, menu.Data("Next →", "homework_page", strconv.Itoa(page+1)))
 			}
 		}
-
-		switch {
-		case previous.Unique != "" && next.Unique != "":
-			rows = append(rows, menu.Row(previous, next))
-		case previous.Unique != "":
-			rows = append(rows, menu.Row(previous))
-		case next.Unique != "":
-			rows = append(rows, menu.Row(next))
+		if len(navigation) > 0 {
+			rows = append(rows, menu.Row(navigation...))
 		}
 	}
 
