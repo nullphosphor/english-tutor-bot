@@ -44,7 +44,7 @@ func (b *Bot) HelpHandler(
 		return c.Send(
 			"Student commands\n\n"+
 				"/start — open your student menu\n"+
-				"/submit_answer <homework ID> <answer> — submit a written homework answer\n\n"+
+				"/submit_homework <homework ID> <answer> — submit a written homework answer\n\n"+
 				"Use the inline menu to view upcoming lessons, homework, and My progress.",
 		)
 	})
