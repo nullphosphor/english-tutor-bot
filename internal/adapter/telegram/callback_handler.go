@@ -959,7 +959,8 @@ func (b *Bot) CallbackHandler(
 					return c.Edit("Lesson ID must be a positive number.", menu)
 				}
 
-				if _, err := lessonService.CancelLesson(ctx, idLesson); err != nil {
+				cancelledLesson, err := lessonService.CancelLesson(ctx, idLesson)
+				if err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Edit("Lesson not found", menu)
 					}
@@ -975,6 +976,12 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson cancel: %w", err)
 				}
 
+				b.notifyStudent(
+					ctx,
+					studentService,
+					cancelledLesson.StudentID,
+					"Your English lesson has been cancelled by your tutor. Please contact your tutor if you need to arrange a new time.",
+				)
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_no":
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
