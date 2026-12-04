@@ -74,25 +74,14 @@ func loadTutorStats(
 			stats.UpcomingLessons++
 		}
 	}
-	for _, student := range active {
-		homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
-		if err != nil {
-			return tutorStats{}, fmt.Errorf("get homework statistics for student %d: %w", student.ID, err)
-		}
-		for _, homework := range homeworks {
-			switch homework.Status {
-			case "", domain.HomeworkStatusPending:
-				stats.PendingHomework++
-				if homework.DueAt != nil && homework.DueAt.Before(now) {
-					stats.OverdueHomework++
-				}
-			case domain.HomeworkStatusSubmitted:
-				stats.SubmittedHomework++
-			case domain.HomeworkStatusReviewed:
-				stats.ReviewedHomework++
-			}
-		}
+	homeworkStats, err := homeworkService.GetTutorStats(ctx, now)
+	if err != nil {
+		return tutorStats{}, fmt.Errorf("get aggregate homework statistics: %w", err)
 	}
+	stats.PendingHomework = int(homeworkStats.Pending)
+	stats.SubmittedHomework = int(homeworkStats.Submitted)
+	stats.ReviewedHomework = int(homeworkStats.Reviewed)
+	stats.OverdueHomework = int(homeworkStats.Overdue)
 	return stats, nil
 }
 

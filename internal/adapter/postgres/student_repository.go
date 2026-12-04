@@ -138,7 +138,8 @@ func (r *StudentRepository) GetStudents(
 	query := `
 		SELECT id, telegram_id, name, is_active
 		FROM public.students
-		WHERE is_active=$1;	
+		WHERE is_active=$1
+		ORDER BY name ASC, id ASC;
 	`
 
 	rows, err := r.pool.Query(
