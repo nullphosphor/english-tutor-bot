@@ -472,6 +472,21 @@ func (b *Bot) CallbackHandler(
 				message += msg
 
 				return c.Edit(message, menu)
+			case "admin_homework_page":
+				studentID, err := parseHomeworkCallbackID(callbackPayload, "student ID")
+				if err != nil {
+					return c.Send("Invalid student ID. Please refresh the student's homework list.")
+				}
+				page, err := parseHomeworkCallbackID(callbackPayload2, "homework page")
+				if err != nil {
+					return c.Send("Invalid homework page. Please refresh the student's homework list.")
+				}
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, studentID)
+				if err != nil {
+					return fmt.Errorf("get homework by student ID: %w", err)
+				}
+				message, menu := buildAdminStudentHomeworkPage(cfg, homeworks, int(page))
+				return c.Edit(message, menu)
 			case "student_homework":
 				studentID, err := strconv.ParseInt(callbackPayload, 10, 64)
 				if err != nil {
@@ -942,6 +957,12 @@ func (b *Bot) CallbackHandler(
 					student.Name,
 					student.IsActive,
 				)
+				if _, notifyErr := b.Send(
+					tele.ChatID(student.TelegramID),
+					"Your registration request has been approved. You can now use the bot.",
+				); notifyErr != nil {
+					log.Printf("notify student about approved registration: %v", notifyErr)
+				}
 				return c.Edit(response, menu)
 			case "student_invite_reject":
 				menu := &tele.ReplyMarkup{}
@@ -973,6 +994,14 @@ func (b *Bot) CallbackHandler(
 					invite.ID,
 					invite.StudentName,
 				)
+				if invite.RequesterTelegramID != nil {
+					if _, notifyErr := b.Send(
+						tele.ChatID(*invite.RequesterTelegramID),
+						"Your registration request was rejected. Please contact your tutor for more information.",
+					); notifyErr != nil {
+						log.Printf("notify student about rejected registration: %v", notifyErr)
+					}
+				}
 
 				return c.Edit(response, menu)
 			case "students_list":
@@ -1110,6 +1139,17 @@ func (b *Bot) CallbackHandler(
 					cfg,
 				)
 
+				return c.Edit(message, menu)
+			case "homework_page":
+				page, err := parseHomeworkCallbackID(callbackPayload, "homework page")
+				if err != nil {
+					return c.Send("Invalid homework page. Please refresh your homework list.")
+				}
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("get homework: %w", err)
+				}
+				message, menu := buildStudentHomeworkPage(cfg, homeworks, int(page), "Back to main menu", "main_menu")
 				return c.Edit(message, menu)
 			case "homework_submit":
 				return b.handleHomeworkSubmission(
