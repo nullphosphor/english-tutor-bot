@@ -19,6 +19,7 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 - **Lesson reminders** — send reminders to both tutor and student around 24 hours and 1 hour before a scheduled lesson.
 - **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
 - **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
+- **Homework deadline reminders** — automatically remind students around 24 hours and 1 hour before a pending assignment is due.
 - **Paginated homework lists** — keep long assignment lists within Telegram's message-size limit.
 
 ### Student
@@ -267,7 +268,7 @@ in_progress
 completed
 ```
 
-A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
+A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Pending homework with a deadline also triggers student reminders near 24 hours and 1 hour before it is due. Changing a homework deadline resets its reminder delivery state. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
 
 ## Student Registration Workflow
 
