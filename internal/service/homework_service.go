@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
 )
@@ -38,6 +39,12 @@ type HomeworkRepository interface {
 	SubmitHomework(
 		ctx context.Context,
 		homeworkID, studentID, version int64,
+	) (domain.Homework, error)
+
+	SubmitHomeworkWithText(
+		ctx context.Context,
+		homeworkID, studentID, version int64,
+		submissionText string,
 	) (domain.Homework, error)
 
 	ReviewHomework(
@@ -121,6 +128,27 @@ func (w *HomeworkService) SubmitHomework(
 	homework, err := w.homeworkRepository.SubmitHomework(ctx, homeworkID, studentID, version)
 	if err != nil {
 		return domain.Homework{}, fmt.Errorf("submit homework from service: %w", err)
+	}
+	return homework, nil
+}
+
+func (w *HomeworkService) SubmitHomeworkWithText(
+	ctx context.Context,
+	homeworkID, studentID, version int64,
+	submissionText string,
+) (domain.Homework, error) {
+	if homeworkID <= 0 || studentID <= 0 || version <= 0 {
+		return domain.Homework{}, domain.ErrInvalidArgument
+	}
+	submissionText = strings.TrimSpace(submissionText)
+	if length := len([]rune(submissionText)); length < 1 || length > 3500 {
+		return domain.Homework{}, domain.ErrInvalidArgument
+	}
+	homework, err := w.homeworkRepository.SubmitHomeworkWithText(
+		ctx, homeworkID, studentID, version, submissionText,
+	)
+	if err != nil {
+		return domain.Homework{}, fmt.Errorf("submit homework answer: %w", err)
 	}
 	return homework, nil
 }
