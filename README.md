@@ -19,7 +19,7 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 - **Schedule management** — view today's lessons or the upcoming 7 days, start, finish, cancel, and reschedule lessons.
 - **Lesson reminders** — send reminders to both tutor and student around 24 hours and 1 hour before a scheduled lesson.
 - **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
-- **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
+- **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work and leave written feedback with `/review_homework`.
 - **Homework deadline reminders** — notify the student and tutor around 24 hours and 1 hour before a deadline; delivery is tracked independently for each recipient.
 - **Paginated homework lists** — keep long assignment lists within Telegram's message-size limit.
 
@@ -27,7 +27,7 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 
 - **Registration** — join the bot through an invitation link and wait for tutor approval.
 - **Upcoming lessons** — view scheduled lessons and meeting details in pages, with automatic reminders around 24 hours and 1 hour before each lesson.
-- **Homework and progress** — view assignments and deadlines, send a written answer or mark work complete, and see when the tutor has reviewed it. A progress summary shows lesson and homework totals.
+- **Homework and progress** — view assignments and deadlines, send a written answer or mark work complete, and see when the tutor has reviewed it. Students can open saved tutor feedback from their homework list. A progress summary shows lesson and homework totals.
 
 ## Tech Stack
 
