@@ -1289,6 +1289,25 @@ func (b *Bot) CallbackHandler(
 				}
 				message, menu := buildStudentLessonsMessageAtPage(countLessons, soonLessons, cfg, page)
 				return c.Edit(message, menu)
+			case "homework_view_feedback":
+				homeworkID, err := parseHomeworkCallbackID(callbackPayload, "homework ID")
+				if err != nil {
+					return c.Send("Invalid homework. Please refresh your homework list.")
+				}
+				homework, err := homeworkService.GetHomeworkByID(ctx, homeworkID)
+				if err != nil {
+					if errors.Is(err, domain.ErrNotFound) {
+						return c.Send("Homework not found.")
+					}
+					return fmt.Errorf("get homework feedback: %w", err)
+				}
+				if homework.StudentID != student.ID ||
+					homework.Status != domain.HomeworkStatusReviewed ||
+					strings.TrimSpace(homework.ReviewFeedback) == "" {
+					return c.Send("Tutor feedback is not available for this homework.")
+				}
+				message, menu := buildHomeworkFeedbackMessage(homework)
+				return c.Edit(message, menu)
 			case "homework_submit_text":
 				homeworkID, err := parseHomeworkCallbackID(callbackPayload, "homework ID")
 				if err != nil {
