@@ -517,7 +517,7 @@ func TestCreationMessageHandlerLessonURLValidation(t *testing.T) {
 
 func TestCreationMessageHandlerUnknownLessonStep(t *testing.T) {
 	h := newCreationMessageHarness(t)
-	h.lessons.states[creationMessageAdminID] = LessonCreationState{Step: "unexpected"}
+	h.lessons.states.start(creationMessageAdminID, LessonCreationState{Step: "unexpected"})
 
 	got := h.send(t, "message")
 	if got != "Unknown step" {
@@ -847,7 +847,7 @@ func TestCreationMessageHandlerHomeworkEditingRejectsInvalidText(t *testing.T) {
 
 func TestCreationMessageHandlerUnknownHomeworkStep(t *testing.T) {
 	h := newCreationMessageHarness(t)
-	h.homeworks.states[creationMessageAdminID] = HomeworkCreationState{Step: "unexpected"}
+	h.homeworks.states.start(creationMessageAdminID, HomeworkCreationState{Step: "unexpected"})
 
 	got := h.send(t, "message")
 	const want = "Please start by /create_lesson or /create_homework"
