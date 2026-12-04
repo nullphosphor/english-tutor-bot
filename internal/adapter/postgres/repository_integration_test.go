@@ -3,7 +3,6 @@ package postgres_test
 import (
 	"context"
 	"errors"
-	"os"
 	"path/filepath"
 	"sort"
 	"testing"
@@ -21,10 +20,7 @@ import (
 func newIntegrationPool(t *testing.T) *postgres.Pool {
 	t.Helper()
 
-	databaseURL := os.Getenv("TEST_DATABASE_URL")
-	if databaseURL == "" {
-		t.Skip("set TEST_DATABASE_URL to run PostgreSQL integration tests")
-	}
+	databaseURL := integrationTestDatabaseURL(t)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
