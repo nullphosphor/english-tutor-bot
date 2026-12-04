@@ -26,6 +26,8 @@ func (b *Bot) RegisterHandlers(
 		adminTelegramID,
 	)
 
+	b.HelpHandler(ctx, studentService, adminTelegramID)
+
 	b.CreateLessonHandler(
 		lessonManager,
 		homeworkCreationManager,
