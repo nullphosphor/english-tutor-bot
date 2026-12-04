@@ -85,8 +85,10 @@ func (b *Bot) StartHandler(
 
 		lessonBtn := menu.Data("My lessons", "my_lesson")
 		homeworkBtn := menu.Data("My homework", "my_homework")
+		progressBtn := menu.Data("My progress", "my_progress")
 		menu.Inline(
 			menu.Row(lessonBtn, homeworkBtn),
+			menu.Row(progressBtn),
 		)
 
 		message := fmt.Sprintf(
@@ -116,6 +118,7 @@ func buildAdminMainMenu() *tele.ReplyMarkup {
 		menu.Row(addStudentBtn, todayLessonsBtn),
 		menu.Row(weekLessonsBtn),
 		menu.Row(manageHomeworkBtn, pendingInvitesBtn),
+		menu.Row(statsBtn),
 	)
 
 	return menu
