@@ -17,6 +17,7 @@ type lessonReminderRepositoryStub struct {
 	markCalls int
 	lessonID  int64
 	kind      domain.LessonReminderType
+	recipient domain.LessonReminderRecipient
 	sentAt    time.Time
 }
 
@@ -32,11 +33,13 @@ func (s *lessonReminderRepositoryStub) MarkReminderSent(
 	_ context.Context,
 	lessonID int64,
 	kind domain.LessonReminderType,
+	recipient domain.LessonReminderRecipient,
 	sentAt time.Time,
 ) error {
 	s.markCalls++
 	s.lessonID = lessonID
 	s.kind = kind
+	s.recipient = recipient
 	s.sentAt = sentAt
 	return s.markErr
 }
@@ -81,11 +84,11 @@ func TestLessonReminderServiceMarkReminderSent(t *testing.T) {
 	repository := &lessonReminderRepositoryStub{}
 	service := NewLessonReminderService(repository)
 
-	if err := service.MarkReminderSent(context.Background(), 7, domain.LessonReminder1Hour, now); err != nil {
+	if err := service.MarkReminderSent(context.Background(), 7, domain.LessonReminder1Hour, domain.LessonReminderStudent, now); err != nil {
 		t.Fatalf("MarkReminderSent() error = %v", err)
 	}
 	if repository.markCalls != 1 || repository.lessonID != 7 ||
-		repository.kind != domain.LessonReminder1Hour || !repository.sentAt.Equal(now) {
+		repository.kind != domain.LessonReminder1Hour || repository.recipient != domain.LessonReminderStudent || !repository.sentAt.Equal(now) {
 		t.Fatalf("unexpected repository call: %+v", repository)
 	}
 
@@ -98,7 +101,7 @@ func TestLessonReminderServiceMarkReminderSent(t *testing.T) {
 		{lessonID: 7, kind: "unexpected", sentAt: now},
 		{lessonID: 7, kind: domain.LessonReminder24Hours},
 	} {
-		if err := service.MarkReminderSent(context.Background(), test.lessonID, test.kind, test.sentAt); !errors.Is(err, domain.ErrInvalidArgument) {
+		if err := service.MarkReminderSent(context.Background(), test.lessonID, test.kind, domain.LessonReminderStudent, test.sentAt); !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("MarkReminderSent(%d, %q) error = %v, want %v", test.lessonID, test.kind, err, domain.ErrInvalidArgument)
 		}
 	}
