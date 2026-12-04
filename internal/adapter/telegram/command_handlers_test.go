@@ -1081,7 +1081,7 @@ func (s *writtenSubmissionRepositoryStub) DeleteHomework(context.Context, int64,
 	return nil
 }
 
-func TestSubmitHomeworkAnswerHandler(t *testing.T) {
+func TestSubmitHomeworkAnswerCommandHandler(t *testing.T) {
 	bot, calls := newTelegramTestBot(t)
 	const studentTelegramID int64 = 9301
 	const studentID int64 = 51
