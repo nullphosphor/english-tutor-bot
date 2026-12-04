@@ -82,6 +82,11 @@ func Run() error {
 		bot.Start()
 	})
 
+	reminderService := service.NewLessonReminderService(lessonRepository)
+	wg.Go(func() {
+		runLessonReminderWorker(appCtx, reminderService, bot, cfg.AdminTelegramID, cfg.TimeZone)
+	})
+
 	<-shutdownCtx.Done()
 	appCancel()
 	bot.Stop()
