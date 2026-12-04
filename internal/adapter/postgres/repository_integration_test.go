@@ -916,6 +916,25 @@ func TestLessonRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) 
 	if len(reminders) != 0 {
 		t.Fatalf("GetDueReminders() after all deliveries = %+v, want no pending reminders", reminders)
 	}
+
+	// Simulate the bot being offline during both nominal reminder windows.
+	late24Hours := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(20*time.Hour))
+	late1Hour := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(4*time.Hour))
+	catchUpNow := now.Add(3*time.Hour + 20*time.Minute)
+	reminders, err = lessonRepo.GetDueReminders(ctx, catchUpNow)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after downtime error = %v", err)
+	}
+	byLesson = make(map[int64]domain.LessonReminder, len(reminders))
+	for _, reminder := range reminders {
+		byLesson[reminder.LessonID] = reminder
+	}
+	if byLesson[late24Hours.ID].Type != domain.LessonReminder24Hours {
+		t.Fatalf("late 24-hour reminder = %+v", byLesson[late24Hours.ID])
+	}
+	if byLesson[late1Hour.ID].Type != domain.LessonReminder1Hour {
+		t.Fatalf("late 1-hour reminder = %+v", byLesson[late1Hour.ID])
+	}
 }
 
 
