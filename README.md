@@ -13,12 +13,14 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 - **Student management** — view active and inactive students, activate or deactivate accounts, and rename students.
 - **Student invitations** — generate registration links with a 24-hour expiration period.
 - **Registration approval** — review pending registration requests from the tutor menu, approve or reject them, and notify students of the decision.
+- **Tutor statistics** — view active/inactive students, pending registrations, upcoming lessons, submitted homework, and overdue assignments.
 - **Lesson scheduling** — create lessons with a date, time, meeting platform, and meeting URL.
 - **Lesson lifecycle management** — start, finish, and cancel scheduled lessons.
 - **Schedule management** — view today's lessons or the upcoming 7 days, start, finish, cancel, and reschedule lessons.
 - **Lesson reminders** — send reminders to both tutor and student around 24 hours and 1 hour before a scheduled lesson.
 - **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
 - **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
+- **Homework deadline reminders** — notify the student and tutor around 24 hours and 1 hour before a deadline; delivery is tracked independently for each recipient.
 - **Homework deadline reminders** — automatically remind students around 24 hours and 1 hour before a pending assignment is due.
 - **Paginated homework lists** — keep long assignment lists within Telegram's message-size limit.
 
@@ -26,7 +28,7 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 
 - **Registration** — join the bot through an invitation link and wait for tutor approval.
 - **Upcoming lessons** — view scheduled lessons and meeting details in pages, with automatic reminders around 24 hours and 1 hour before each lesson.
-- **Homework** — view assigned homework and deadlines, mark assignments as completed, and see when the tutor has reviewed them.
+- **Homework and progress** — view assignments and deadlines, send a written answer or mark work complete, and see when the tutor has reviewed it. A progress summary shows lesson and homework totals.
 - **Progress overview** — see lesson history totals and homework completion/review counts.
 
 ## Tech Stack
@@ -223,6 +225,8 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | `/create_lesson` | Tutor | Start creating a lesson. |
 | `/create_homework` | Tutor | Start assigning homework. |
 | `/today` | Tutor | Display today's scheduled lessons. |
+| `/stats` | Tutor | Display student, lesson, and homework statistics. |
+| `/submit_homework <homework ID> <answer>` | Student | Submit a written answer of up to 3500 characters. |
 | `/week` | Tutor | Display lessons scheduled over the next 7 days. |
 | `/reschedule_lesson <lesson ID> <DD-MM-YYYY HH:MM>` | Tutor | Move a scheduled lesson to a new future date and time. |
 | `/rename_student <student ID> <new name>` | Tutor | Change a student's display name. |
@@ -256,7 +260,7 @@ Lesson dates use the following format:
 DD-MM-YYYY HH:MM
 ```
 
-The configured `TIME_ZONE` is used when interpreting and displaying dates. Meeting URLs must be HTTPS links for the selected platform and cannot exceed 2048 bytes. A scheduled lesson can be rescheduled with `/reschedule_lesson`; only scheduled lessons can be moved.
+The configured `TIME_ZONE` is used when interpreting and displaying dates. Meeting URLs must be HTTPS links for the selected platform and cannot exceed 2048 bytes. A scheduled lesson can be rescheduled with `/reschedule_lesson`; only scheduled lessons can be moved. The bot sends lesson and homework deadline reminders to the student and tutor around 24 hours and 1 hour before the relevant time. Reminder delivery is retried after bot downtime while the lesson or deadline is still in the future.
 
 Lessons have the following lifecycle statuses:
 
