@@ -1021,6 +1021,13 @@ func (b *Bot) CallbackHandler(
 					}
 					return fmt.Errorf("approve invite: %w", err)
 				}
+				if _, notifyErr := b.Send(
+					tele.ChatID(student.TelegramID),
+					"Your registration request has been approved. You can now use the bot.",
+				); notifyErr != nil {
+					log.Printf("notify student about registration approval: %v", notifyErr)
+				}
+
 				response := fmt.Sprintf(
 					"The student has been successfully registered\n\n"+
 						"Telegram ID: %d\n"+
@@ -1052,6 +1059,15 @@ func (b *Bot) CallbackHandler(
 					}
 
 					return fmt.Errorf("reject invite: %w", err)
+				}
+
+				if invite.RequesterTelegramID != nil {
+					if _, notifyErr := b.Send(
+						tele.ChatID(*invite.RequesterTelegramID),
+						"Your registration request was declined. Please contact your tutor if you have questions.",
+					); notifyErr != nil {
+						log.Printf("notify student about registration rejection: %v", notifyErr)
+					}
 				}
 
 				response := fmt.Sprintf(
