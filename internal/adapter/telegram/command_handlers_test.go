@@ -120,6 +120,10 @@ func (commandHomeworkRepositoryStub) SubmitHomework(context.Context, int64, int6
 	return domain.Homework{}, nil
 }
 
+func (commandHomeworkRepositoryStub) SubmitHomeworkWithText(context.Context, int64, int64, int64, string) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+
 func (commandHomeworkRepositoryStub) ReviewHomework(context.Context, int64, int64) (domain.Homework, error) {
 	return domain.Homework{}, nil
 }
