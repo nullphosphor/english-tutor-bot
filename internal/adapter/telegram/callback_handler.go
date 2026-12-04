@@ -521,6 +521,14 @@ func (b *Bot) CallbackHandler(
 				inviteManager.Finish(id)
 
 				return c.Edit("Student invitation creation was cancelled.")
+			case "tutor_stats":
+				stats, err := loadTutorStats(ctx, studentService, lessonService, studentInviteService, homeworkService, cfg)
+				if err != nil {
+					return fmt.Errorf("load tutor statistics: %w", err)
+				}
+				menu := &tele.ReplyMarkup{}
+				menu.Inline(menu.Row(menu.Data("Refresh", "tutor_stats")), menu.Row(menu.Data("Back to main menu", "main_menu")))
+				return c.Edit(buildTutorStatsMessage(stats), menu)
 			case "today_lessons":
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "today_lessons_page":
@@ -1184,6 +1192,19 @@ func (b *Bot) CallbackHandler(
 			}
 
 			switch button {
+			case "my_progress":
+				count, err := lessonService.CountStudentLessons(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("count student lessons for progress: %w", err)
+				}
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("get student homework for progress: %w", err)
+				}
+				message := buildStudentProgressMessage(count, homeworks, time.Now().In(cfg.TimeZone))
+				menu := &tele.ReplyMarkup{}
+				menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
+				return c.Edit(message, menu)
 			case "my_lesson":
 				now := time.Now().In(cfg.TimeZone)
 
