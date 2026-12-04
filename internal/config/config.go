@@ -69,12 +69,3 @@ func LoadConfig() (Config, error) {
 	return config, nil
 }
 
-func LoadConfigMust() Config {
-	config, err := LoadConfig()
-
-	if err != nil {
-		panic(fmt.Errorf("load config must: %w", err))
-	}
-
-	return config
-}
