@@ -174,64 +174,33 @@ func (s *LessonService) GetUpcomingStudentLessons(
 	return lessons, nil
 }
 
-func (s *LessonService) StartLesson(
+func (s *LessonService) transitionLesson(
 	ctx context.Context,
 	id int64,
+	transition func(*domain.Lesson) error,
 ) (domain.Lesson, error) {
 	lesson, err := s.lessonRepository.GetLessonByID(ctx, id)
 	if err != nil {
 		return domain.Lesson{}, fmt.Errorf("get lesson: %w", err)
 	}
-
-	if err := lesson.StartLesson(); err != nil {
-		return domain.Lesson{}, fmt.Errorf("start lesson: %w", err)
+	if err := transition(&lesson); err != nil {
+		return domain.Lesson{}, err
 	}
-
-	lessonService, err := s.lessonRepository.UpdateLesson(ctx, lesson)
+	updated, err := s.lessonRepository.UpdateLesson(ctx, lesson)
 	if err != nil {
 		return domain.Lesson{}, fmt.Errorf("update lesson: %w", err)
 	}
-	return lessonService, nil
+	return updated, nil
 }
 
-func (s *LessonService) FinishLesson(
-	ctx context.Context,
-	id int64,
-) (domain.Lesson, error) {
-	lesson, err := s.lessonRepository.GetLessonByID(ctx, id)
-	if err != nil {
-		return domain.Lesson{}, fmt.Errorf("get lesson: %w", err)
-	}
-
-	if err := lesson.FinishLesson(); err != nil {
-		return domain.Lesson{}, fmt.Errorf("finish lesson: %w", err)
-	}
-
-	lessonService, err := s.lessonRepository.UpdateLesson(ctx, lesson)
-	if err != nil {
-		return domain.Lesson{}, fmt.Errorf("update lesson: %w", err)
-	}
-
-	return lessonService, nil
+func (s *LessonService) StartLesson(ctx context.Context, id int64) (domain.Lesson, error) {
+	return s.transitionLesson(ctx, id, (*domain.Lesson).StartLesson)
 }
 
-func (s *LessonService) CancelLesson(
-	ctx context.Context,
-	id int64,
-) (domain.Lesson, error) {
-	lesson, err := s.lessonRepository.GetLessonByID(ctx, id)
-	if err != nil {
-		return domain.Lesson{}, fmt.Errorf("get lesson: %w", err)
-	}
+func (s *LessonService) FinishLesson(ctx context.Context, id int64) (domain.Lesson, error) {
+	return s.transitionLesson(ctx, id, (*domain.Lesson).FinishLesson)
+}
 
-	if err := lesson.CancelLesson(); err != nil {
-		return domain.Lesson{}, fmt.Errorf("cancel lesson: %w", err)
-	}
-
-	lessonService, err := s.lessonRepository.UpdateLesson(ctx, lesson)
-	if err != nil {
-		return domain.Lesson{}, fmt.Errorf("update lesson: %w", err)
-	}
-
-	return lessonService, nil
+func (s *LessonService) CancelLesson(ctx context.Context, id int64) (domain.Lesson, error) {
+	return s.transitionLesson(ctx, id, (*domain.Lesson).CancelLesson)
 }
