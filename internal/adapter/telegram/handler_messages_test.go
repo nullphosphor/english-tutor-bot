@@ -278,3 +278,52 @@ func TestHomeworkPageOutOfRangeFallsBackToFirstPage(t *testing.T) {
 		t.Fatalf("out-of-range page should fall back to first page")
 	}
 }
+
+func TestStudentListsArePaginated(t *testing.T) {
+	students := make([]domain.Student, 10)
+	for i := range students {
+		students[i] = domain.Student{
+			ID:         int64(i + 1),
+			TelegramID: int64(2000 + i),
+			Name:       "Student " + string(rune('A'+i)),
+			IsActive:   i < 8,
+		}
+	}
+
+	activeMessage, activeMenu := buildStudentListMessageAtPage(
+		students[:8], 0, "Active students", "Deactivate",
+		"student_deactivate", "students_active_page",
+	)
+	if !strings.Contains(activeMessage, "Student H") || strings.Contains(activeMessage, "Student I") {
+		t.Fatalf("active list page has unexpected content: %q", activeMessage)
+	}
+	if activeMenu == nil {
+		t.Fatal("active list returned a nil menu")
+	}
+
+	inactiveMessage, inactiveMenu := buildStudentListMessageAtPage(
+		students[8:], 0, "Inactive students", "Activate",
+		"student_activate", "students_inactive_page",
+	)
+	if !strings.Contains(inactiveMessage, "Student I") || strings.Contains(inactiveMessage, "Student J") {
+		t.Fatalf("inactive list page has unexpected content: %q", inactiveMessage)
+	}
+	if inactiveMenu == nil {
+		t.Fatal("inactive list returned a nil menu")
+	}
+
+	homeworkMessage, homeworkMenu := buildStudentsHomeworkMessageAtPage(students, 1)
+	if !strings.Contains(homeworkMessage, "Student I") || !strings.Contains(homeworkMessage, "Student J") {
+		t.Fatalf("student homework selection page has unexpected content: %q", homeworkMessage)
+	}
+	if strings.Contains(homeworkMessage, "Student A") || homeworkMenu == nil {
+		t.Fatalf("student homework page should only contain second page: %q", homeworkMessage)
+	}
+}
+
+func TestStudentNameButtonLabelIsBounded(t *testing.T) {
+	got := studentButtonLabel(strings.Repeat("я", 100))
+	if utf8.RuneCountInString(got) > 32 {
+		t.Fatalf("student button label has %d runes, want at most 32", utf8.RuneCountInString(got))
+	}
+}
