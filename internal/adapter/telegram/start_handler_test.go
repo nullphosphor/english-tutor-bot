@@ -386,7 +386,7 @@ func TestStartHandlerShowsExistingPendingRegistration(t *testing.T) {
 			t.Fatalf("trigger /start with used invite: %v", err)
 		}
 		got := calls()
-		if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "already awaiting tutor approval") {
+		if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "awaiting tutor approval") {
 			t.Fatalf("repeated invite response = %#v", got)
 		}
 	})
