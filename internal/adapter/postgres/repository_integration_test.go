@@ -38,6 +38,8 @@ func newIntegrationPool(t *testing.T) *postgres.Pool {
 
 	_, err = pool.Exec(ctx, `
 		DROP TABLE IF EXISTS
+			public.homework_reminder_retries,
+			public.lesson_reminder_retries,
 			public.homeworks,
 			public.student_invites,
 			public.lessons,
