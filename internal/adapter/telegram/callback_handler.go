@@ -1125,16 +1125,13 @@ func (b *Bot) CallbackHandler(
 					return c.Send("student ID must be positive.")
 				}
 
-				if _, err := studentService.SetStudentActive(
-					ctx,
-					false,
-					studentID,
-				); err != nil {
+				if _, err := studentService.SetStudentActive(ctx, false, studentID); err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Send("Student not found")
 					}
 					return fmt.Errorf("set student active: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, studentID, "Your student account has been deactivated by your tutor.")
 
 				students, err := studentService.GetStudents(ctx, true)
 				if err != nil {
@@ -1169,16 +1166,13 @@ func (b *Bot) CallbackHandler(
 					return c.Send("student ID must be positive.")
 				}
 
-				if _, err := studentService.SetStudentActive(
-					ctx,
-					true,
-					studentID,
-				); err != nil {
+				if _, err := studentService.SetStudentActive(ctx, true, studentID); err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Send("Student not found")
 					}
 					return fmt.Errorf("set student active: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, studentID, "Your student account has been reactivated by your tutor.")
 
 				students, err := studentService.GetStudents(ctx, false)
 				if err != nil {
