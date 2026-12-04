@@ -17,7 +17,8 @@ import (
 
 func (b *Bot) RescheduleLessonHandler(
 	ctx context.Context,
-	lessonService *service.LessonRescheduleService,
+lessonService *service.LessonRescheduleService,
+	studentService *service.StudentService,
 	cfg config.Config,
 	adminTelegramID int64,
 ) {
@@ -57,6 +58,18 @@ func (b *Bot) RescheduleLessonHandler(
 				return fmt.Errorf("reschedule lesson command: %w", err)
 			}
 		}
+
+		b.notifyStudent(
+			ctx,
+			studentService,
+			lesson.StudentID,
+			fmt.Sprintf(
+				"Your English lesson has been rescheduled by your tutor.\n\nNew date: %s\nPlatform: %s\nMeeting URL: %s",
+				lesson.DateTime.In(cfg.TimeZone).Format("02-01-2006 15:04"),
+				lesson.Platform,
+				lesson.URL,
+			),
+		)
 
 		return c.Send(fmt.Sprintf(
 			"Lesson #%d was rescheduled successfully.\n\nNew date: %s\nStudent ID: %d",
