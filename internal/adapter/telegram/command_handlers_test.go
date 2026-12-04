@@ -1039,3 +1039,112 @@ func TestWeekLessonsHandlerQueriesSevenDays(t *testing.T) {
 		t.Fatalf("Telegram API calls = %d, want 1", len(calls()))
 	}
 }
+
+type writtenSubmissionRepositoryStub struct {
+	homework domain.Homework
+	submittedText string
+}
+
+func (s *writtenSubmissionRepositoryStub) CreateHomework(context.Context, domain.Homework) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+func (s *writtenSubmissionRepositoryStub) GetHomeworkByID(_ context.Context, id int64) (domain.Homework, error) {
+	if s.homework.ID != id { return domain.Homework{}, domain.ErrNotFound }
+	return s.homework, nil
+}
+func (s *writtenSubmissionRepositoryStub) GetHomeworksByStudentID(context.Context, int64) ([]domain.Homework, error) {
+	return []domain.Homework{s.homework}, nil
+}
+func (s *writtenSubmissionRepositoryStub) SubmitHomework(context.Context, int64, int64, int64) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+func (s *writtenSubmissionRepositoryStub) SubmitHomeworkWithText(_ context.Context, homeworkID, studentID, version int64, answer string) (domain.Homework, error) {
+	if s.homework.ID != homeworkID || s.homework.StudentID != studentID ||
+		s.homework.Version != version || s.homework.Status != domain.HomeworkStatusPending {
+		return domain.Homework{}, domain.ErrConflict
+	}
+	s.submittedText = answer
+	s.homework.SubmissionText = answer
+	s.homework.Status = domain.HomeworkStatusSubmitted
+	s.homework.Version++
+	now := time.Now()
+	s.homework.SubmittedAt = &now
+	return s.homework, nil
+}
+func (s *writtenSubmissionRepositoryStub) ReviewHomework(context.Context, int64, int64) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+func (s *writtenSubmissionRepositoryStub) UpdateHomework(context.Context, domain.Homework) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+func (s *writtenSubmissionRepositoryStub) DeleteHomework(context.Context, int64, int64) error {
+	return nil
+}
+
+func TestSubmitHomeworkAnswerHandler(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const studentTelegramID int64 = 9301
+	const studentID int64 = 51
+	studentService := service.NewStudentService(startStudentRepositoryStub{
+		student: domain.Student{ID: studentID, TelegramID: studentTelegramID, Name: "Alex", IsActive: true},
+	})
+	repository := &writtenSubmissionRepositoryStub{
+		homework: domain.Homework{
+			ID: 77, StudentID: studentID, Version: 1,
+			Title: "Unit 5", Status: domain.HomeworkStatusPending,
+		},
+	}
+	homeworkService := service.NewHomeworkService(repository)
+	bot.SubmitHomeworkAnswerHandler(context.Background(), studentService, homeworkService, commandHandlerAdminID)
+
+	answer := "I went to school yesterday."
+	err := bot.Trigger(
+		"/submit_answer",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_answer 77 "+answer, "77 "+answer)),
+	)
+	if err != nil {
+		t.Fatalf("submit answer command returned error: %v", err)
+	}
+	if repository.submittedText != answer {
+		t.Fatalf("stored answer = %q, want %q", repository.submittedText, answer)
+	}
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want tutor notification and student confirmation", len(got))
+	}
+	if message := sentText(t, got[0]); !strings.Contains(message, answer) || !strings.Contains(message, "Unit 5") {
+		t.Errorf("tutor notification = %q", message)
+	}
+	if message := sentText(t, got[1]); !strings.Contains(message, "submitted successfully") {
+		t.Errorf("student confirmation = %q", message)
+	}
+}
+
+func TestSubmitHomeworkAnswerHandlerRejectsAnotherStudentsHomework(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const studentTelegramID int64 = 9302
+	studentService := service.NewStudentService(startStudentRepositoryStub{
+		student: domain.Student{ID: 52, TelegramID: studentTelegramID, Name: "Alex", IsActive: true},
+	})
+	repository := &writtenSubmissionRepositoryStub{
+		homework: domain.Homework{ID: 77, StudentID: 51, Version: 1, Status: domain.HomeworkStatusPending},
+	}
+	bot.SubmitHomeworkAnswerHandler(
+		context.Background(), studentService, service.NewHomeworkService(repository), commandHandlerAdminID,
+	)
+
+	err := bot.Trigger(
+		"/submit_answer",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_answer 77 My answer", "77 My answer")),
+	)
+	if err != nil {
+		t.Fatalf("submit answer command returned error: %v", err)
+	}
+	got := calls()
+	if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "not assigned to your account") {
+		t.Fatalf("unexpected API calls: %+v", got)
+	}
+	if repository.submittedText != "" {
+		t.Fatal("homework belonging to another student must not be submitted")
+	}
+}
