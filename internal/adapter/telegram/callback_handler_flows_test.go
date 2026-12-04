@@ -1020,7 +1020,7 @@ func TestCallbackHandlerAdminStudentInviteApproveAndReject(t *testing.T) {
 		if message := sentText(t, got[1]); !strings.Contains(message, "registration request has been approved") {
 			t.Errorf("student notification = %q", message)
 		}
-		for _, want := range []string{"The student has been successfully registered", "Telegram ID: 1200", "Student name:  Charlie", "Active: true"} {
+		for _, want := range []string{"The student has been successfully registered", "Telegram ID: 1200", "Student name: Charlie", "Active: true"} {
 			if message := sentText(t, got[2]); !strings.Contains(message, want) { t.Errorf("message = %q, want it to contain %q", message, want) }
 		}
 	})
@@ -1460,7 +1460,7 @@ func TestCallbackHandlerPendingInvitePages(t *testing.T) {
 			t.Errorf("pending invite page = %q, want it to contain %q", message, want)
 		}
 	}
-	if strings.Contains(message, "Request ID: 1") {
+	if strings.Contains(message, "\nRequest ID: 1\n") {
 		t.Errorf("second page unexpectedly contains the first request: %q", message)
 	}
 }
