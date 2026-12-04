@@ -68,16 +68,18 @@ migrate-create:
 # Targets for PostgreSQL managed outside Docker Compose.
 # DATABASE_URL is read from the shell environment or .env.
 migrate-up-local:
-	@set -a; [ ! -f .env ] || . ./.env; set +a; \
-	if [ -z "$${DATABASE_URL:-}" ]; then echo "DATABASE_URL is not set"; exit 1; fi; \
-	migrate -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" up
+	@DATABASE_URL="$(DATABASE_URL)"; \
+	if [ -z "$DATABASE_URL" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	if [ -z "${DATABASE_URL:-}" ]; then echo "DATABASE_URL is not set"; exit 1; fi; \
+	migrate -path $(MIGRATIONS_DIR) -database "$DATABASE_URL" up
 
 migrate-down-local:
-	@set -a; [ ! -f .env ] || . ./.env; set +a; \
-	if [ -z "$${DATABASE_URL:-}" ]; then echo "DATABASE_URL is not set"; exit 1; fi; \
+	@DATABASE_URL="$(DATABASE_URL)"; \
+	if [ -z "$DATABASE_URL" ] && [ -f .env ]; then set -a; . ./.env; set +a; fi; \
+	if [ -z "${DATABASE_URL:-}" ]; then echo "DATABASE_URL is not set"; exit 1; fi; \
 	case "$(STEPS)" in ''|*[!0-9]*) echo "STEPS must be a positive integer"; exit 1 ;; esac; \
 	if [ "$(STEPS)" -eq 0 ]; then echo "STEPS must be greater than zero"; exit 1; fi; \
-	migrate -path $(MIGRATIONS_DIR) -database "$$DATABASE_URL" down $(STEPS)
+	migrate -path $(MIGRATIONS_DIR) -database "$DATABASE_URL" down $(STEPS)
 
 # Run the bot directly. The application loads .env itself.
 bot-run:
