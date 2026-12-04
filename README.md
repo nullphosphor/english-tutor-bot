@@ -231,7 +231,7 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | `/reschedule_lesson <lesson ID> <DD-MM-YYYY HH:MM>` | Tutor | Move a scheduled lesson to a new future date and time. |
 | `/rename_student <student ID> <new name>` | Tutor | Change a student's display name. |
 | `/stats` | Tutor | Show a summary of students, lessons, and homework. |
-| `/submit_answer <homework ID> <answer>` | Student | Submit a written answer to an assigned homework task. |
+| `/submit_homework <homework ID> <answer>` | Student | Submit a written answer to an assigned homework task. |
 | `/cancel` | Tutor | Cancel the active lesson, homework, or invitation creation dialog. |
 
 Most other operations are available through inline keyboard menus.
@@ -291,7 +291,7 @@ Invitation tokens are stored as SHA-256 hashes rather than as plaintext tokens.
 
 1. The tutor assigns homework and optionally sets a deadline. The student receives the assignment details immediately.
 2. The student sees the assignment with the `pending` status.
-3. The student can mark the assignment as completed from the homework menu or submit a written answer with `/submit_answer <homework ID> <answer>`; its status changes to `submitted`.
+3. The student can mark the assignment as completed from the homework menu or submit a written answer with `/submit_homework <homework ID> <answer>`; its status changes to `submitted`.
 4. The tutor receives a Telegram notification. For written submissions, the tutor can open the answer from the homework list, then confirm the review.
 5. The status changes to `reviewed`, and the student receives a notification.
 
