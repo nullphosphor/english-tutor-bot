@@ -86,6 +86,12 @@ func (r *homeworkStatusCallbackRepository) SubmitHomework(_ context.Context, hom
 	return r.homework, nil
 }
 
+func (r *homeworkStatusCallbackRepository) SubmitHomeworkWithText(
+	ctx context.Context, homeworkID, studentID, version int64, submissionText string,
+) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+
 func (r *homeworkStatusCallbackRepository) ReviewHomework(_ context.Context, homeworkID, version int64) (domain.Homework, error) {
 	r.reviewCalls++
 	r.gotReviewHomeworkID = homeworkID
