@@ -107,12 +107,14 @@ func buildAdminMainMenu() *tele.ReplyMarkup {
 	inactiveStudentsBtn := menu.Data("Inactive students", "inactive_students_list")
 	addStudentBtn := menu.Data("Add student", "add_student")
 	todayLessonsBtn := menu.Data("Today's lessons", "today_lessons")
+	weekLessonsBtn := menu.Data("Upcoming week", "week_lessons")
 	manageHomeworkBtn := menu.Data("Manage homework", "manage_homework")
 	pendingInvitesBtn := menu.Data("Pending registrations", "pending_invites")
 	menu.Inline(
 		menu.Row(createLessonBtn, createHomeworkBtn),
 		menu.Row(studentsBtn, inactiveStudentsBtn),
 		menu.Row(addStudentBtn, todayLessonsBtn),
+		menu.Row(weekLessonsBtn),
 		menu.Row(manageHomeworkBtn, pendingInvitesBtn),
 	)
 
