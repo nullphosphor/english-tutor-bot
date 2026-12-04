@@ -13,9 +13,7 @@ type lessonRepositoryStub struct {
 	lesson            domain.Lesson
 	lessons           []domain.Lesson
 	studentLessons    []domain.Lesson
-	exists            bool
 	count             int64
-	existsErr         error
 	createErr         error
 	getErr            error
 	listErr           error
@@ -24,7 +22,6 @@ type lessonRepositoryStub struct {
 	upcomingErr       error
 	updateErr         error
 	createCalls       int
-	existsCalls       int
 	getCalls          int
 	updateCalls       int
 	lastStudentID     int64
@@ -89,12 +86,6 @@ func (r *lessonRepositoryStub) UpdateLesson(_ context.Context, lesson domain.Les
 	return lesson, nil
 }
 
-func (r *lessonRepositoryStub) ExistsActiveLesson(_ context.Context, studentID int64, dateTime time.Time) (bool, error) {
-	r.existsCalls++
-	r.lastStudentID = studentID
-	return r.exists, r.existsErr
-}
-
 func newValidLesson() domain.Lesson {
 	return domain.NewLesson(
 		1,
@@ -116,8 +107,8 @@ func TestLessonServiceCreateLesson(t *testing.T) {
 		if got.ID != 1 {
 			t.Fatalf("lesson ID = %d, want 1", got.ID)
 		}
-		if repo.existsCalls != 1 || repo.createCalls != 1 {
-			t.Fatalf("repository calls: exists=%d create=%d, want 1 each", repo.existsCalls, repo.createCalls)
+		if repo.createCalls != 1 {
+			t.Fatalf("CreateLesson calls = %d, want 1", repo.createCalls)
 		}
 	})
 
@@ -131,27 +122,27 @@ func TestLessonServiceCreateLesson(t *testing.T) {
 		if !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Fatalf("CreateLesson() error = %v, want %v", err, domain.ErrInvalidArgument)
 		}
-		if repo.existsCalls != 0 || repo.createCalls != 0 {
+		if repo.createCalls != 0 {
 			t.Fatal("repository must not be called for invalid lesson")
 		}
 	})
 
-	t.Run("rejects existing active lesson", func(t *testing.T) {
-		repo := &lessonRepositoryStub{exists: true}
+	t.Run("maps database uniqueness conflict to duplicate lesson", func(t *testing.T) {
+		repo := &lessonRepositoryStub{createErr: domain.ErrDuplicateLesson}
 		service := NewLessonService(repo)
 
 		_, err := service.CreateLesson(context.Background(), newValidLesson())
 		if !errors.Is(err, domain.ErrDuplicateLesson) {
 			t.Fatalf("CreateLesson() error = %v, want %v", err, domain.ErrDuplicateLesson)
 		}
-		if repo.createCalls != 0 {
-			t.Fatal("CreateLesson repository method must not be called for duplicate lesson")
+		if repo.createCalls != 1 {
+			t.Fatalf("CreateLesson calls = %d, want 1", repo.createCalls)
 		}
 	})
 
 	t.Run("propagates repository error", func(t *testing.T) {
 		wantErr := errors.New("database unavailable")
-		repo := &lessonRepositoryStub{existsErr: wantErr}
+		repo := &lessonRepositoryStub{createErr: wantErr}
 		service := NewLessonService(repo)
 
 		_, err := service.CreateLesson(context.Background(), newValidLesson())
