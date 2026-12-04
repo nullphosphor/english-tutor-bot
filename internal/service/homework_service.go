@@ -35,6 +35,16 @@ type HomeworkRepository interface {
 		studentID int64,
 	) ([]domain.Homework, error)
 
+	SubmitHomework(
+		ctx context.Context,
+		homeworkID, studentID, version int64,
+	) (domain.Homework, error)
+
+	ReviewHomework(
+		ctx context.Context,
+		homeworkID, version int64,
+	) (domain.Homework, error)
+
 	UpdateHomework(
 		ctx context.Context,
 		homework domain.Homework,
@@ -99,6 +109,34 @@ func (w *HomeworkService) GetHomeworksByStudentID(
 	}
 
 	return homeworks, nil
+}
+
+func (w *HomeworkService) SubmitHomework(
+	ctx context.Context,
+	homeworkID, studentID, version int64,
+) (domain.Homework, error) {
+	if homeworkID <= 0 || studentID <= 0 || version <= 0 {
+		return domain.Homework{}, domain.ErrInvalidArgument
+	}
+	homework, err := w.homeworkRepository.SubmitHomework(ctx, homeworkID, studentID, version)
+	if err != nil {
+		return domain.Homework{}, fmt.Errorf("submit homework from service: %w", err)
+	}
+	return homework, nil
+}
+
+func (w *HomeworkService) ReviewHomework(
+	ctx context.Context,
+	homeworkID, version int64,
+) (domain.Homework, error) {
+	if homeworkID <= 0 || version <= 0 {
+		return domain.Homework{}, domain.ErrInvalidArgument
+	}
+	homework, err := w.homeworkRepository.ReviewHomework(ctx, homeworkID, version)
+	if err != nil {
+		return domain.Homework{}, fmt.Errorf("review homework from service: %w", err)
+	}
+	return homework, nil
 }
 
 func (w *HomeworkService) UpdateHomework(

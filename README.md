@@ -16,13 +16,14 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 - **Lesson scheduling** — create lessons with a date, time, meeting platform, and meeting URL.
 - **Lesson lifecycle management** — start, finish, and cancel scheduled lessons.
 - **Daily schedule** — view lessons scheduled for the current day and track their duration.
-- **Homework management** — assign homework, set optional deadlines, edit assignments, and delete them.
+- **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
+- **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
 
 ### Student
 
 - **Registration** — join the bot through an invitation link and wait for tutor approval.
 - **Upcoming lessons** — view scheduled lessons and meeting details.
-- **Homework** — view assigned homework and its deadlines.
+- **Homework** — view assigned homework and deadlines, mark assignments as completed, and see when the tutor has reviewed them.
 
 ## Tech Stack
 
@@ -268,6 +269,16 @@ A scheduled or in-progress lesson can also be cancelled.
 6. Once approved, the student receives access to their personal menu.
 
 Invitation tokens are stored as SHA-256 hashes rather than as plaintext tokens.
+
+## Homework Workflow
+
+1. The tutor assigns homework and optionally sets a deadline.
+2. The student sees the assignment with the `pending` status.
+3. The student marks the assignment as completed; its status changes to `submitted`.
+4. The tutor receives a Telegram notification and confirms the review.
+5. The status changes to `reviewed`, and the student receives a notification.
+
+Only the assigned active student can submit homework. Status transitions use optimistic version checks, so repeated or outdated inline-button callbacks cannot submit or review the same assignment twice. Submitted and reviewed assignments can no longer be edited or deleted.
 
 ## Database Migrations
 

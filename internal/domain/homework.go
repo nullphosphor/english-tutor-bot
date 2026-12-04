@@ -5,6 +5,23 @@ import (
 	"time"
 )
 
+type HomeworkStatus string
+
+const (
+	HomeworkStatusPending   HomeworkStatus = "pending"
+	HomeworkStatusSubmitted HomeworkStatus = "submitted"
+	HomeworkStatusReviewed  HomeworkStatus = "reviewed"
+)
+
+func (s HomeworkStatus) IsValid() bool {
+	switch s {
+	case HomeworkStatusPending, HomeworkStatusSubmitted, HomeworkStatusReviewed:
+		return true
+	default:
+		return false
+	}
+}
+
 type Homework struct {
 	ID          int64
 	StudentID   int64
@@ -13,7 +30,10 @@ type Homework struct {
 	DueAt       *time.Time
 	CreatedAt   time.Time
 
-	Version int64
+	Status      HomeworkStatus
+	SubmittedAt *time.Time
+	ReviewedAt  *time.Time
+	Version     int64
 }
 
 func NewHomework(
@@ -26,6 +46,7 @@ func NewHomework(
 		Title:       title,
 		Description: description,
 		DueAt:       dueAt,
+		Status:      HomeworkStatusPending,
 	}
 }
 

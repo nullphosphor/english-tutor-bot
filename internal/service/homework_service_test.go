@@ -17,12 +17,17 @@ type homeworkRepositoryStub struct {
 	listErr       error
 	updateErr     error
 	deleteErr     error
+	submitErr     error
+	reviewErr     error
 	createCalls   int
 	getCalls      int
 	listCalls     int
 	updateCalls   int
-	deleteCalls   int
-	lastStudentID int64
+	deleteCalls    int
+	submitCalls    int
+	reviewCalls    int
+	lastHomeworkID int64
+	lastStudentID  int64
 	lastHomework  domain.Homework
 	lastVersion   int64
 }
@@ -54,6 +59,32 @@ func (r *homeworkRepositoryStub) GetHomeworksByStudentID(_ context.Context, stud
 	r.listCalls++
 	r.lastStudentID = studentID
 	return r.homeworks, r.listErr
+}
+
+func (r *homeworkRepositoryStub) SubmitHomework(_ context.Context, homeworkID, studentID, version int64) (domain.Homework, error) {
+	r.submitCalls++
+	r.lastHomeworkID, r.lastStudentID, r.lastVersion = homeworkID, studentID, version
+	if r.submitErr != nil { return domain.Homework{}, r.submitErr }
+	if r.homework.ID != homeworkID || r.homework.StudentID != studentID || r.homework.Version != version || r.homework.Status != domain.HomeworkStatusPending {
+		return domain.Homework{}, domain.ErrConflict
+	}
+	now := time.Now()
+	r.homework.Status, r.homework.SubmittedAt = domain.HomeworkStatusSubmitted, &now
+	r.homework.Version++
+	return r.homework, nil
+}
+
+func (r *homeworkRepositoryStub) ReviewHomework(_ context.Context, homeworkID, version int64) (domain.Homework, error) {
+	r.reviewCalls++
+	r.lastHomeworkID, r.lastVersion = homeworkID, version
+	if r.reviewErr != nil { return domain.Homework{}, r.reviewErr }
+	if r.homework.ID != homeworkID || r.homework.Version != version || r.homework.Status != domain.HomeworkStatusSubmitted {
+		return domain.Homework{}, domain.ErrConflict
+	}
+	now := time.Now()
+	r.homework.Status, r.homework.ReviewedAt = domain.HomeworkStatusReviewed, &now
+	r.homework.Version++
+	return r.homework, nil
 }
 
 func (r *homeworkRepositoryStub) UpdateHomework(_ context.Context, homework domain.Homework) (domain.Homework, error) {
@@ -252,5 +283,46 @@ func TestHomeworkServiceDeleteHomework(t *testing.T) {
 	}
 	if repo.deleteCalls != 1 || repo.lastVersion != 2 {
 		t.Fatalf("delete calls=%d version=%d, want 1 and 2", repo.deleteCalls, repo.lastVersion)
+	}
+}
+
+func TestHomeworkServiceSubmitAndReviewLifecycle(t *testing.T) {
+	repo := &homeworkRepositoryStub{homework: domain.Homework{
+		ID: 7, StudentID: 42, Version: 1, Status: domain.HomeworkStatusPending,
+	}}
+	svc := NewHomeworkService(repo)
+	ctx := context.Background()
+
+	for _, args := range [][3]int64{{0, 42, 1}, {7, 0, 1}, {7, 42, 0}} {
+		if _, err := svc.SubmitHomework(ctx, args[0], args[1], args[2]); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("SubmitHomework(%v) error = %v, want %v", args, err, domain.ErrInvalidArgument)
+		}
+	}
+	if repo.submitCalls != 0 { t.Fatal("repository called for invalid submission arguments") }
+
+	submitted, err := svc.SubmitHomework(ctx, 7, 42, 1)
+	if err != nil { t.Fatalf("SubmitHomework() error = %v", err) }
+	if submitted.Status != domain.HomeworkStatusSubmitted || submitted.SubmittedAt == nil || submitted.ReviewedAt != nil || submitted.Version != 2 {
+		t.Fatalf("submitted homework = %+v, unexpected state", submitted)
+	}
+	if _, err := svc.SubmitHomework(ctx, 7, 42, 1); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("repeated SubmitHomework() error = %v, want %v", err, domain.ErrConflict)
+	}
+
+	if _, err := svc.ReviewHomework(ctx, 0, 2); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("ReviewHomework() invalid ID error = %v", err)
+	}
+	if _, err := svc.ReviewHomework(ctx, 7, 0); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("ReviewHomework() invalid version error = %v", err)
+	}
+	if repo.reviewCalls != 0 { t.Fatal("repository called for invalid review arguments") }
+
+	reviewed, err := svc.ReviewHomework(ctx, 7, 2)
+	if err != nil { t.Fatalf("ReviewHomework() error = %v", err) }
+	if reviewed.Status != domain.HomeworkStatusReviewed || reviewed.SubmittedAt == nil || reviewed.ReviewedAt == nil || reviewed.Version != 3 {
+		t.Fatalf("reviewed homework = %+v, unexpected state", reviewed)
+	}
+	if _, err := svc.ReviewHomework(ctx, 7, 2); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("repeated ReviewHomework() error = %v, want %v", err, domain.ErrConflict)
 	}
 }

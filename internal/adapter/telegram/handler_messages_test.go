@@ -124,9 +124,12 @@ func TestBuildStudentHomeworkMessage(t *testing.T) {
 	}
 
 	dueAt := time.Date(2027, time.March, 1, 16, 0, 0, 0, time.UTC)
+	submittedAt := time.Date(2027, time.March, 2, 10, 0, 0, 0, time.UTC)
+	reviewedAt := time.Date(2027, time.March, 3, 11, 0, 0, 0, time.UTC)
 	homeworks := []domain.Homework{
-		{Title: "Unit 1", Description: "Complete the first unit", DueAt: &dueAt},
-		{Title: "Unit 2", Description: "Complete the second unit"},
+		{ID: 1, Version: 1, Status: domain.HomeworkStatusPending, Title: "Unit 1", Description: "Complete the first unit", DueAt: &dueAt},
+		{ID: 2, Version: 2, Status: domain.HomeworkStatusSubmitted, SubmittedAt: &submittedAt, Title: "Unit 2", Description: "Complete the second unit"},
+		{ID: 3, Version: 3, Status: domain.HomeworkStatusReviewed, SubmittedAt: &submittedAt, ReviewedAt: &reviewedAt, Title: "Unit 3", Description: "Complete the third unit"},
 	}
 	message, menu = buildStudentHomeworkMessage(cfg, homeworks, "Back", "main_menu")
 	for _, want := range []string{
@@ -136,6 +139,11 @@ func TestBuildStudentHomeworkMessage(t *testing.T) {
 		"Deadline: 01-03-2027 16:00",
 		"Title: Unit 2",
 		"Deadline: Not specified",
+		"Status: Submitted — awaiting tutor review",
+		"Submitted: 02-03-2027 10:00",
+		"Title: Unit 3",
+		"Status: Reviewed by tutor",
+		"Reviewed: 03-03-2027 11:00",
 	} {
 		if !strings.Contains(message, want) {
 			t.Errorf("buildStudentHomeworkMessage() = %q, want it to contain %q", message, want)
@@ -157,16 +165,24 @@ func TestBuildAdminStudentHomeworkMessage(t *testing.T) {
 		t.Fatal("buildAdminStudentHomeworkMessage(empty) returned a nil menu")
 	}
 
+	submittedAt := time.Date(2027, time.March, 1, 16, 0, 0, 0, time.UTC)
 	message, menu = buildAdminStudentHomeworkMessage(cfg, []domain.Homework{
 		{
 			ID:          7,
 			StudentID:   42,
 			Version:     3,
+			Status:      domain.HomeworkStatusSubmitted,
+			SubmittedAt: &submittedAt,
 			Title:       "Unit 3",
 			Description: "Complete the third unit",
 		},
 	})
-	for _, want := range []string{"Here are your homework assignments", "Title: Unit 3"} {
+	for _, want := range []string{
+		"Here are your homework assignments",
+		"Title: Unit 3",
+		"Status: Submitted — awaiting tutor review",
+		"Submitted: 01-03-2027 16:00",
+	} {
 		if !strings.Contains(message, want) {
 			t.Errorf("buildAdminStudentHomeworkMessage() = %q, want it to contain %q", message, want)
 		}

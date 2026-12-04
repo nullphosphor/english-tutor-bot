@@ -528,6 +528,54 @@ func TestHomeworkRepositoryCRUDAndVersionConflicts(t *testing.T) {
 	}
 }
 
+
+func TestHomeworkRepositorySubmissionAndReviewLifecycle(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	homeworkRepo := postgres.NewHomeworkRepository(pool)
+
+	student := mustCreateStudent(t, ctx, studentRepo, 32001, "Submission Student")
+	otherStudent := mustCreateStudent(t, ctx, studentRepo, 32002, "Other Student")
+	homework, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 4", "Complete the exercises and submit them", nil,
+	))
+	if err != nil { t.Fatalf("CreateHomework() error = %v", err) }
+	if homework.Status != domain.HomeworkStatusPending || homework.SubmittedAt != nil || homework.ReviewedAt != nil {
+		t.Fatalf("new homework state = %+v, want pending without timestamps", homework)
+	}
+
+	if _, err := homeworkRepo.SubmitHomework(ctx, homework.ID, otherStudent.ID, homework.Version); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("SubmitHomework() for another student error = %v, want %v", err, domain.ErrConflict)
+	}
+	submitted, err := homeworkRepo.SubmitHomework(ctx, homework.ID, student.ID, homework.Version)
+	if err != nil { t.Fatalf("SubmitHomework() error = %v", err) }
+	if submitted.Status != domain.HomeworkStatusSubmitted || submitted.SubmittedAt == nil || submitted.ReviewedAt != nil || submitted.Version != homework.Version+1 {
+		t.Fatalf("submitted homework = %+v, unexpected state", submitted)
+	}
+	if _, err := homeworkRepo.SubmitHomework(ctx, homework.ID, student.ID, homework.Version); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("SubmitHomework() repeated/stale error = %v, want %v", err, domain.ErrConflict)
+	}
+	if _, err := homeworkRepo.UpdateHomework(ctx, domain.Homework{
+		ID: homework.ID, StudentID: student.ID, Version: submitted.Version,
+		Title: "Changed after submission", Description: "This update must be rejected",
+	}); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("UpdateHomework() after submission error = %v, want %v", err, domain.ErrConflict)
+	}
+
+	reviewed, err := homeworkRepo.ReviewHomework(ctx, homework.ID, submitted.Version)
+	if err != nil { t.Fatalf("ReviewHomework() error = %v", err) }
+	if reviewed.Status != domain.HomeworkStatusReviewed || reviewed.SubmittedAt == nil || reviewed.ReviewedAt == nil || reviewed.Version != submitted.Version+1 {
+		t.Fatalf("reviewed homework = %+v, unexpected state", reviewed)
+	}
+	if _, err := homeworkRepo.ReviewHomework(ctx, homework.ID, submitted.Version); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("ReviewHomework() repeated/stale error = %v, want %v", err, domain.ErrConflict)
+	}
+	if err := homeworkRepo.DeleteHomework(ctx, homework.ID, reviewed.Version); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("DeleteHomework() after review error = %v, want %v", err, domain.ErrConflict)
+	}
+}
+
 func TestHomeworkRepositoryDatabaseConstraints(t *testing.T) {
 	pool := newIntegrationPool(t)
 	ctx := testContext(t)

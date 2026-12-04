@@ -116,6 +116,14 @@ func (commandHomeworkRepositoryStub) GetHomeworksByStudentID(context.Context, in
 	return nil, nil
 }
 
+func (commandHomeworkRepositoryStub) SubmitHomework(context.Context, int64, int64, int64) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+
+func (commandHomeworkRepositoryStub) ReviewHomework(context.Context, int64, int64) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+
 func (commandHomeworkRepositoryStub) UpdateHomework(context.Context, domain.Homework) (domain.Homework, error) {
 	return domain.Homework{}, nil
 }
