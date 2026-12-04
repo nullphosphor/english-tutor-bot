@@ -471,3 +471,55 @@ func (r *LessonRepository) MarkReminderSent(
 	}
 	return nil
 }
+
+func (r *LessonRepository) RescheduleLesson(
+	ctx context.Context,
+	lesson domain.Lesson,
+) (domain.Lesson, error) {
+	query := `
+		UPDATE public.lessons
+		SET date_time = $1,
+			version = version + 1,
+			reminder_24h_student_sent_at = NULL,
+			reminder_24h_tutor_sent_at = NULL,
+			reminder_1h_student_sent_at = NULL,
+			reminder_1h_tutor_sent_at = NULL
+		WHERE id = $2 AND version = $3 AND status = 'scheduled'
+		RETURNING id, student_id, date_time, started_at, finished_at,
+			meeting_app, meeting_url, status, created_at, version;
+	`
+
+	var updated domain.Lesson
+	err := r.pool.QueryRow(
+		ctx,
+		query,
+		lesson.DateTime,
+		lesson.ID,
+		lesson.Version,
+	).Scan(
+		&updated.ID,
+		&updated.StudentID,
+		&updated.DateTime,
+		&updated.StartedAt,
+		&updated.FinishedAt,
+		&updated.Platform,
+		&updated.URL,
+		&updated.Status,
+		&updated.CreatedAt,
+		&updated.Version,
+	)
+	if err != nil {
+		pgError := &pgconn.PgError{}
+		if errors.As(err, &pgError) &&
+			pgError.Code == "23505" &&
+			pgError.ConstraintName == "lessons_active_student_datetime_uidx" {
+			return domain.Lesson{}, fmt.Errorf("reschedule lesson: %w", domain.ErrDuplicateLesson)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Lesson{}, fmt.Errorf("reschedule lesson with id=%d: %w", lesson.ID, domain.ErrConflict)
+		}
+		return domain.Lesson{}, fmt.Errorf("reschedule lesson: %w", err)
+	}
+	return updated, nil
+}
+
