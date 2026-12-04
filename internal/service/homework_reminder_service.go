@@ -10,7 +10,7 @@ import (
 
 type HomeworkReminderRepository interface {
 	GetDueHomeworkReminders(context.Context, time.Time) ([]domain.HomeworkReminder, error)
-	MarkHomeworkReminderSent(context.Context, int64, domain.HomeworkReminderType, time.Time) error
+	MarkHomeworkReminderSent(context.Context, int64, domain.HomeworkReminderType, domain.HomeworkReminderRecipient, time.Time) error
 }
 
 type HomeworkReminderService struct {
@@ -39,6 +39,7 @@ func (s *HomeworkReminderService) MarkReminderSent(
 	ctx context.Context,
 	homeworkID int64,
 	reminderType domain.HomeworkReminderType,
+	recipient domain.HomeworkReminderRecipient,
 	sentAt time.Time,
 ) error {
 	if homeworkID <= 0 || sentAt.IsZero() {
@@ -47,7 +48,10 @@ func (s *HomeworkReminderService) MarkReminderSent(
 	if reminderType != domain.HomeworkReminder24Hours && reminderType != domain.HomeworkReminder1Hour {
 		return domain.ErrInvalidArgument
 	}
-	if err := s.repository.MarkHomeworkReminderSent(ctx, homeworkID, reminderType, sentAt); err != nil {
+	if recipient != domain.HomeworkReminderStudent && recipient != domain.HomeworkReminderTutor {
+		return domain.ErrInvalidArgument
+	}
+	if err := s.repository.MarkHomeworkReminderSent(ctx, homeworkID, reminderType, recipient, sentAt); err != nil {
 		return fmt.Errorf("mark homework reminder sent: %w", err)
 	}
 	return nil
