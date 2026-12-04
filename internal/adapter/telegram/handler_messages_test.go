@@ -294,7 +294,7 @@ func TestStudentListsArePaginated(t *testing.T) {
 		students[:8], 0, "Active students", "Deactivate",
 		"student_deactivate", "students_active_page",
 	)
-	if !strings.Contains(activeMessage, "Student H") || strings.Contains(activeMessage, "Student I") {
+	if !strings.Contains(activeMessage, "Student name: Student H") || strings.Contains(activeMessage, "Student name: Student I") {
 		t.Fatalf("active list page has unexpected content: %q", activeMessage)
 	}
 	if activeMenu == nil {
@@ -305,7 +305,7 @@ func TestStudentListsArePaginated(t *testing.T) {
 		students[8:], 0, "Inactive students", "Activate",
 		"student_activate", "students_inactive_page",
 	)
-	if !strings.Contains(inactiveMessage, "Student I") || strings.Contains(inactiveMessage, "Student J") {
+	if !strings.Contains(inactiveMessage, "Student name: Student I") || !strings.Contains(inactiveMessage, "Student name: Student J") {
 		t.Fatalf("inactive list page has unexpected content: %q", inactiveMessage)
 	}
 	if inactiveMenu == nil {
@@ -313,10 +313,10 @@ func TestStudentListsArePaginated(t *testing.T) {
 	}
 
 	homeworkMessage, homeworkMenu := buildStudentsHomeworkMessageAtPage(students, 1)
-	if !strings.Contains(homeworkMessage, "Student I") || !strings.Contains(homeworkMessage, "Student J") {
+	if !strings.Contains(homeworkMessage, "Student name: Student I") || !strings.Contains(homeworkMessage, "Student name: Student J") {
 		t.Fatalf("student homework selection page has unexpected content: %q", homeworkMessage)
 	}
-	if strings.Contains(homeworkMessage, "Student A") || homeworkMenu == nil {
+	if strings.Contains(homeworkMessage, "Student name: Student A") || homeworkMenu == nil {
 		t.Fatalf("student homework page should only contain second page: %q", homeworkMessage)
 	}
 }
@@ -325,5 +325,124 @@ func TestStudentNameButtonLabelIsBounded(t *testing.T) {
 	got := studentButtonLabel(strings.Repeat("я", 100))
 	if utf8.RuneCountInString(got) > 32 {
 		t.Fatalf("student button label has %d runes, want at most 32", utf8.RuneCountInString(got))
+	}
+}
+
+func TestLessonSchedulePagesStayWithinTelegramLimit(t *testing.T) {
+	lessons := make([]domain.Lesson, 8)
+	for i := range lessons {
+		lessons[i] = domain.Lesson{
+			ID:        int64(i + 1),
+			StudentID: int64(100 + i),
+			DateTime:  time.Date(2027, time.June, 1, 10+i, 0, 0, 0, time.UTC),
+			Platform:  "Zoom",
+			URL:       "https://zoom.us/" + strings.Repeat("x", 1800),
+			Status:    domain.LessonStatusScheduled,
+		}
+	}
+
+	pages := splitLessonPages(lessons, testTelegramConfig())
+	if len(pages) < 2 {
+		t.Fatalf("splitLessonPages() returned %d pages, want multiple", len(pages))
+	}
+	for page := range pages {
+		message, menu := buildLessonsMessageAtPage(
+			lessons, testTelegramConfig(), page,
+			"Upcoming lessons:", "No lessons", "week_lessons_page",
+		)
+		if got := utf8.RuneCountInString(message); got > 4096 {
+			t.Errorf("lesson page %d has %d runes, Telegram limit is 4096", page, got)
+		}
+		if menu == nil {
+			t.Errorf("lesson page %d returned a nil menu", page)
+		}
+	}
+}
+
+func TestStudentUpcomingLessonPagesStayWithinTelegramLimit(t *testing.T) {
+	lessons := make([]domain.Lesson, 8)
+	for i := range lessons {
+		lessons[i] = domain.Lesson{
+			ID:        int64(i + 1),
+			StudentID: 42,
+			DateTime:  time.Date(2027, time.June, 1, 10+i, 0, 0, 0, time.UTC),
+			Platform:  "Zoom",
+			URL:       "https://zoom.us/" + strings.Repeat("x", 1800),
+			Status:    domain.LessonStatusScheduled,
+		}
+	}
+
+	message, menu := buildStudentLessonsMessageAtPage(12, lessons, testTelegramConfig(), 1)
+	if got := utf8.RuneCountInString(message); got > 4096 {
+		t.Fatalf("student lesson page has %d runes, Telegram limit is 4096", got)
+	}
+	if !strings.Contains(message, "page 2/") || !strings.Contains(message, "https://zoom.us/") {
+		t.Fatalf("unexpected student lesson page: %q", message)
+	}
+	if menu == nil {
+		t.Fatal("student lesson page returned a nil menu")
+	}
+}
+
+func TestBuildStudentProgressMessage(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	due := now.Add(-time.Hour)
+	homeworks := []domain.Homework{
+		{Status: domain.HomeworkStatusPending, DueAt: &due},
+		{Status: domain.HomeworkStatusPending},
+		{Status: domain.HomeworkStatusSubmitted},
+		{Status: domain.HomeworkStatusReviewed},
+	}
+	message := buildStudentProgressMessage(12, homeworks, now)
+	for _, want := range []string{
+		"Lessons in your record: 12",
+		"Homework assignments: 4",
+		"Waiting to be completed: 2",
+		"Submitted for review: 1",
+		"Reviewed by tutor: 1",
+		"Overdue: 1",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("progress message = %q, want it to contain %q", message, want)
+		}
+	}
+}
+
+func TestBuildTutorStatsMessage(t *testing.T) {
+	message := buildTutorStatsMessage(tutorStats{
+		ActiveStudents: 4, InactiveStudents: 2, PendingInvites: 1,
+		UpcomingLessons: 3, PendingHomework: 5, SubmittedHomework: 2,
+		ReviewedHomework: 7, OverdueHomework: 1,
+	})
+	for _, want := range []string{
+		"Active: 4", "Inactive: 2", "Pending registrations: 1",
+		"Scheduled in the next 7 days: 3", "Pending: 5",
+		"Submitted for review: 2", "Reviewed: 7", "Overdue: 1",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("tutor stats message = %q, want it to contain %q", message, want)
+		}
+	}
+}
+
+func TestBuildHomeworkSubmissionMessage(t *testing.T) {
+	homework := domain.Homework{
+		ID: 77, StudentID: 42, Title: "Unit 5",
+		SubmissionText: "I went to school yesterday.",
+	}
+	message, menu := buildHomeworkSubmissionMessage(homework)
+	for _, want := range []string{"Student's answer", "Unit 5", homework.SubmissionText} {
+		if !strings.Contains(message, want) {
+			t.Errorf("answer message = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("answer message menu is nil")
+	}
+
+	homework.SubmissionText = ""
+	message, _ = buildHomeworkSubmissionMessage(homework)
+	if !strings.Contains(message, "No written answer was provided") {
+		t.Errorf("empty answer message = %q", message)
 	}
 }

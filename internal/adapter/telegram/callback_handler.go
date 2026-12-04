@@ -61,6 +61,34 @@ func (b *Bot) CallbackHandler(
 			switch button {
 			case "":
 				return c.Send("invalid button.")
+			case "homework_view_answer":
+				homeworkID, err := strconv.ParseInt(callbackPayload, 10, 64)
+				if err != nil || homeworkID <= 0 {
+					return c.Send("Invalid homework ID. Please refresh the student's homework list.")
+				}
+				studentID, err := strconv.ParseInt(callbackPayload2, 10, 64)
+				if err != nil || studentID <= 0 {
+					return c.Send("Invalid student ID. Please refresh the student's homework list.")
+				}
+				version, err := strconv.ParseInt(callbackPayload3, 10, 64)
+				if err != nil || version <= 0 {
+					return c.Send("This answer button is outdated. Please refresh the student's homework list.")
+				}
+				homework, err := homeworkService.GetHomeworkByID(ctx, homeworkID)
+				if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return fmt.Errorf("get homework answer: %w", err)
+				}
+				if err != nil || homework.StudentID != studentID ||
+					homework.Version != version || homework.Status != domain.HomeworkStatusSubmitted {
+					homeworks, getErr := homeworkService.GetHomeworksByStudentID(ctx, studentID)
+					if getErr != nil {
+						return fmt.Errorf("refresh student homework after stale answer button: %w", getErr)
+					}
+					message, menu := buildAdminStudentHomeworkMessage(cfg, homeworks)
+					return c.Edit("This homework has changed. The list has been refreshed.\n\n"+message, menu)
+				}
+				message, menu := buildHomeworkSubmissionMessage(homework)
+				return c.Edit(message, menu)
 			case "homework_review":
 				return b.handleHomeworkReview(
 					ctx, c, homeworkService, studentService, cfg,
@@ -317,10 +345,8 @@ func (b *Bot) CallbackHandler(
 				homeworkDomain.ID = state.HomeworkID
 				homeworkDomain.Version = state.Version
 
-				if _, errUpdateHomework := homeworkService.UpdateHomework(
-					ctx,
-					homeworkDomain,
-				); errUpdateHomework != nil {
+				updatedHomework, errUpdateHomework := homeworkService.UpdateHomework(ctx, homeworkDomain)
+				if errUpdateHomework != nil {
 
 					if errors.Is(errUpdateHomework, domain.ErrConflict) {
 						homeworkCreationManager.FinishCreation(adminTelegramID)
@@ -353,6 +379,14 @@ func (b *Bot) CallbackHandler(
 				}
 
 				homeworkCreationManager.FinishCreation(adminTelegramID)
+				b.notifyStudent(
+					ctx, studentService, updatedHomework.StudentID,
+					fmt.Sprintf(
+						"Your tutor updated your English homework.\n\nTitle: %s\nDescription: %s\nDeadline: %s",
+						updatedHomework.Title, updatedHomework.Description,
+						homeworkDeadlineLabel(cfg, updatedHomework.DueAt),
+					),
+				)
 
 				homeworks, errGetHomework := homeworkService.GetHomeworksByStudentID(
 					ctx,
@@ -459,6 +493,8 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("delete homework: %w", err)
 				}
 
+				b.notifyStudent(ctx, studentService, studentID, "Your tutor removed a homework assignment.")
+
 				homeworks, err := homeworkService.GetHomeworksByStudentID(
 					ctx,
 					studentID,
@@ -521,8 +557,30 @@ func (b *Bot) CallbackHandler(
 				inviteManager.Finish(id)
 
 				return c.Edit("Student invitation creation was cancelled.")
+			case "tutor_stats":
+				stats, err := loadTutorStats(ctx, studentService, lessonService, studentInviteService, homeworkService, cfg)
+				if err != nil {
+					return fmt.Errorf("load tutor statistics: %w", err)
+				}
+				menu := &tele.ReplyMarkup{}
+				menu.Inline(menu.Row(menu.Data("Refresh", "tutor_stats")), menu.Row(menu.Data("Back to main menu", "main_menu")))
+				return c.Edit(buildTutorStatsMessage(stats), menu)
 			case "today_lessons":
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
+			case "today_lessons_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen today's schedule.")
+				}
+				return b.editTodayLessonsAtPage(ctx, c, lessonService, cfg, page)
+			case "week_lessons":
+				return b.editWeekLessons(ctx, c, lessonService, cfg, 0)
+			case "week_lessons_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen the weekly schedule.")
+				}
+				return b.editWeekLessons(ctx, c, lessonService, cfg, page)
 			case "pending_invites":
 				invites, err := studentInviteService.GetPendingInvites(ctx)
 				if err != nil {
@@ -747,17 +805,16 @@ func (b *Bot) CallbackHandler(
 					}
 					return fmt.Errorf("create homework: %w", err)
 				}
-				homeworkCreationManager.FinishCreation(
-					adminTelegramID,
-				)
+				homeworkCreationManager.FinishCreation(adminTelegramID)
 
-				deadlineText := ""
-				if homework.DueAt == nil {
-					deadlineText = "Not specified"
-				} else {
-					in := homework.DueAt.In(cfg.TimeZone)
-					deadlineText = in.Format("02-01-2006 15:04")
-				}
+				deadlineText := homeworkDeadlineLabel(cfg, homework.DueAt)
+				b.notifyStudent(
+					ctx, studentService, homework.StudentID,
+					fmt.Sprintf(
+						"Your tutor assigned new English homework.\n\nTitle: %s\nDescription: %s\nDeadline: %s",
+						homework.Title, homework.Description, deadlineText,
+					),
+				)
 
 				message := fmt.Sprintf(
 					"The homework was successfully created!\n\n"+
@@ -837,6 +894,15 @@ func (b *Bot) CallbackHandler(
 
 				lessonCreationManager.LessonFinish(adminTelegramID)
 
+				b.notifyStudent(
+					ctx, studentService, lesson.StudentID,
+					fmt.Sprintf(
+						"Your tutor scheduled a new English lesson.\n\nDate: %s\nPlatform: %s\nMeeting URL: %s",
+						lesson.DateTime.In(cfg.TimeZone).Format("02-01-2006 15:04"),
+						lesson.Platform,
+						lesson.URL,
+					),
+				)
 				lesson.DateTime = lesson.DateTime.In(cfg.TimeZone)
 
 				message := fmt.Sprintf(
@@ -878,7 +944,8 @@ func (b *Bot) CallbackHandler(
 					return c.Send("Lesson ID must be a positive number.")
 				}
 
-				if _, err := lessonService.StartLesson(ctx, idLesson); err != nil {
+				startedLesson, err := lessonService.StartLesson(ctx, idLesson)
+				if err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Edit("Lesson not found", menu)
 					}
@@ -893,6 +960,7 @@ func (b *Bot) CallbackHandler(
 
 					return fmt.Errorf("lesson start: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, startedLesson.StudentID, "Your English lesson has started.")
 
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "finish_confirm":
@@ -906,7 +974,8 @@ func (b *Bot) CallbackHandler(
 					return c.Send("Lesson ID must be a positive number.")
 				}
 
-				if _, err := lessonService.FinishLesson(ctx, idLesson); err != nil {
+				finishedLesson, err := lessonService.FinishLesson(ctx, idLesson)
+				if err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Edit("Lesson not found", menu)
 					}
@@ -921,6 +990,7 @@ func (b *Bot) CallbackHandler(
 
 					return fmt.Errorf("lesson finish: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, finishedLesson.StudentID, "Your English lesson has been marked as completed.")
 
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_confirm":
@@ -945,7 +1015,8 @@ func (b *Bot) CallbackHandler(
 					return c.Edit("Lesson ID must be a positive number.", menu)
 				}
 
-				if _, err := lessonService.CancelLesson(ctx, idLesson); err != nil {
+				cancelledLesson, err := lessonService.CancelLesson(ctx, idLesson)
+				if err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Edit("Lesson not found", menu)
 					}
@@ -961,6 +1032,12 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson cancel: %w", err)
 				}
 
+				b.notifyStudent(
+					ctx,
+					studentService,
+					cancelledLesson.StudentID,
+					"Your English lesson has been cancelled by your tutor. Please contact your tutor if you need to arrange a new time.",
+				)
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_no":
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
@@ -1076,16 +1153,13 @@ func (b *Bot) CallbackHandler(
 					return c.Send("student ID must be positive.")
 				}
 
-				if _, err := studentService.SetStudentActive(
-					ctx,
-					false,
-					studentID,
-				); err != nil {
+				if _, err := studentService.SetStudentActive(ctx, false, studentID); err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Send("Student not found")
 					}
 					return fmt.Errorf("set student active: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, studentID, "Your student account has been deactivated by your tutor.")
 
 				students, err := studentService.GetStudents(ctx, true)
 				if err != nil {
@@ -1120,16 +1194,13 @@ func (b *Bot) CallbackHandler(
 					return c.Send("student ID must be positive.")
 				}
 
-				if _, err := studentService.SetStudentActive(
-					ctx,
-					true,
-					studentID,
-				); err != nil {
+				if _, err := studentService.SetStudentActive(ctx, true, studentID); err != nil {
 					if errors.Is(err, domain.ErrNotFound) {
 						return c.Send("Student not found")
 					}
 					return fmt.Errorf("set student active: %w", err)
 				}
+				b.notifyStudent(ctx, studentService, studentID, "Your student account has been reactivated by your tutor.")
 
 				students, err := studentService.GetStudents(ctx, false)
 				if err != nil {
@@ -1163,6 +1234,19 @@ func (b *Bot) CallbackHandler(
 			}
 
 			switch button {
+			case "my_progress":
+				count, err := lessonService.CountStudentLessons(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("count student lessons for progress: %w", err)
+				}
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("get student homework for progress: %w", err)
+				}
+				message := buildStudentProgressMessage(count, homeworks, time.Now().In(cfg.TimeZone))
+				menu := &tele.ReplyMarkup{}
+				menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
+				return c.Edit(message, menu)
 			case "my_lesson":
 				now := time.Now().In(cfg.TimeZone)
 
@@ -1188,8 +1272,45 @@ func (b *Bot) CallbackHandler(
 					soonLessons,
 					cfg,
 				)
-
 				return c.Edit(message, menu)
+			case "student_lessons_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen your lessons.")
+				}
+				now := time.Now().In(cfg.TimeZone)
+				countLessons, err := lessonService.CountStudentLessons(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("count student lessons: %w", err)
+				}
+				soonLessons, err := lessonService.GetUpcomingStudentLessons(ctx, student.ID, now)
+				if err != nil {
+					return fmt.Errorf("get upcoming student lessons: %w", err)
+				}
+				message, menu := buildStudentLessonsMessageAtPage(countLessons, soonLessons, cfg, page)
+				return c.Edit(message, menu)
+			case "homework_submit_text":
+				homeworkID, err := parseHomeworkCallbackID(callbackPayload, "homework ID")
+				if err != nil {
+					return c.Send("Invalid homework. Please refresh your homework list.")
+				}
+				homework, err := homeworkService.GetHomeworkByID(ctx, homeworkID)
+				if err != nil {
+					if errors.Is(err, domain.ErrNotFound) {
+						return c.Send("Homework not found.")
+					}
+					return fmt.Errorf("get homework for written answer: %w", err)
+				}
+				if homework.StudentID != student.ID {
+					return c.Send("Homework not found.")
+				}
+				if homework.Status != domain.HomeworkStatusPending {
+					return c.Send("This homework has already been submitted or reviewed.")
+				}
+				return c.Send(fmt.Sprintf(
+					"Send your written answer with this command:\n/submit_homework %d <your answer>\n\nYour answer can contain up to 3500 characters.",
+					homework.ID,
+				))
 			case "homework_submit":
 				return b.handleHomeworkSubmission(
 					ctx, c, homeworkService, student, cfg, adminTelegramID,
@@ -1220,8 +1341,10 @@ func (b *Bot) CallbackHandler(
 
 				lessonBtn := menu.Data("My lessons", "my_lesson")
 				homeworkBtn := menu.Data("My homework", "my_homework")
+				progressBtn := menu.Data("My progress", "my_progress")
 				menu.Inline(
 					menu.Row(lessonBtn, homeworkBtn),
+					menu.Row(progressBtn),
 				)
 
 				message := fmt.Sprintf(

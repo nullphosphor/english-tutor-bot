@@ -218,6 +218,9 @@ func handleLessonCreationMessage(
 		if text == "" {
 			return c.Send("Please enter a valid url.")
 		}
+		if len(text) > 2048 {
+			return c.Send("URL is too long (maximum 2048 bytes).")
+		}
 
 		parsed, err := url.ParseRequestURI(text)
 		if err != nil {

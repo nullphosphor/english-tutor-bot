@@ -86,6 +86,12 @@ func (r *homeworkStatusCallbackRepository) SubmitHomework(_ context.Context, hom
 	return r.homework, nil
 }
 
+func (r *homeworkStatusCallbackRepository) SubmitHomeworkWithText(
+	ctx context.Context, homeworkID, studentID, version int64, submissionText string,
+) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+
 func (r *homeworkStatusCallbackRepository) ReviewHomework(_ context.Context, homeworkID, version int64) (domain.Homework, error) {
 	r.reviewCalls++
 	r.gotReviewHomeworkID = homeworkID
@@ -586,5 +592,38 @@ func TestCallbackHandlerAdminReviewRaceConflictRefreshesList(t *testing.T) {
 	if message := sentText(t, got[1]); !strings.Contains(message, "already changed or been reviewed") ||
 		!strings.Contains(message, "Status: Reviewed by tutor") {
 		t.Errorf("race-conflict response = %q, want refreshed reviewed homework", message)
+	}
+}
+
+func TestTutorCanViewWrittenHomeworkAnswer(t *testing.T) {
+	const adminTelegramID int64 = 100
+	const studentID int64 = 42
+	homework := domain.Homework{
+		ID: 77, StudentID: studentID, Version: 3,
+		Title: "Unit 5", Description: "Complete the exercises",
+		SubmissionText: "I went to school yesterday.",
+		Status: domain.HomeworkStatusSubmitted,
+	}
+	repository := newHomeworkStatusCallbackRepository(homework)
+	homeworkService := service.NewHomeworkService(repository)
+	bot, calls := newTelegramTestBot(t)
+	registerCallbackHandlerWithAllDependenciesForTest(
+		bot, nil, nil, nil, nil, nil, nil,
+		homeworkService, callbackConfigForTest(), adminTelegramID,
+	)
+
+	update := newCallbackUpdate(adminTelegramID, "Teacher", "homework_view_answer|77|42|3")
+	if err := triggerCallbackForTest(t, bot, update); err != nil {
+		t.Fatalf("view homework answer callback returned error: %v", err)
+	}
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want callback answer and answer view", len(got))
+	}
+	message := sentText(t, got[1])
+	for _, want := range []string{"Student's answer", "Unit 5", homework.SubmissionText} {
+		if !strings.Contains(message, want) {
+			t.Errorf("answer view = %q, want it to contain %q", message, want)
+		}
 	}
 }

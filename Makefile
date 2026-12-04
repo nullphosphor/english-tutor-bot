@@ -1,10 +1,13 @@
 COMPOSE ?= docker compose
 MIGRATIONS_DIR ?= migrations
 STEPS ?= 1
+BACKUP_DIR ?= backups
+BACKUP_FILE ?=
 
 .PHONY: up start down stop restart ps logs
 .PHONY: migrate-up migrate-down migrate-down-all migrate-version migrate-create
 .PHONY: migrate-up-local migrate-down-local rollback bot-run test vet build check
+.PHONY: db-backup db-restore
 
 # Build the bot image, apply pending migrations, and start PostgreSQL + bot.
 up:
@@ -95,3 +98,33 @@ build:
 	go build ./...
 
 check: test vet build
+
+
+# Create a compressed, consistent PostgreSQL backup on the host.
+db-backup:
+	@set -eu; \
+	mkdir -p "$(BACKUP_DIR)"; \
+	file="$(BACKUP_DIR)/english-tutor-$(date -u +%Y%m%dT%H%M%SZ).dump"; \
+	if $(COMPOSE) exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$file"; then \
+		if [ ! -s "$file" ]; then rm -f "$file"; echo "Database backup is empty" >&2; exit 1; fi; \
+		echo "Database backup created: $file"; \
+	else \
+		rm -f "$file"; echo "Database backup failed" >&2; exit 1; \
+	fi
+
+# Restore a custom-format backup. This replaces the current database contents.
+# Usage: make db-restore BACKUP_FILE=backups/english-tutor-YYYYMMDDTHHMMSSZ.dump
+db-restore:
+	@if [ -z "$(BACKUP_FILE)" ] || [ ! -s "$(BACKUP_FILE)" ]; then \
+		echo "Usage: make db-restore BACKUP_FILE=path/to/backup.dump"; exit 1; \
+	fi
+	@printf "WARNING: this will replace all current database contents. Type 'restore' to continue: "; \
+	read -r answer; \
+	if [ "$$answer" != "restore" ]; then echo "Restore canceled"; exit 1; fi; \
+	set -e; \
+	$(COMPOSE) stop bot; \
+	if $(COMPOSE) exec -T postgres sh -c 'pg_restore -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" --clean --if-exists --no-owner --no-acl' < "$(BACKUP_FILE)"; then \
+		$(COMPOSE) start bot; echo "Database restored from $(BACKUP_FILE)"; \
+	else \
+		$(COMPOSE) start bot; echo "Restore failed; bot restarted"; exit 1; \
+	fi

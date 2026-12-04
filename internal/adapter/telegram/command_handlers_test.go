@@ -120,6 +120,10 @@ func (commandHomeworkRepositoryStub) SubmitHomework(context.Context, int64, int6
 	return domain.Homework{}, nil
 }
 
+func (commandHomeworkRepositoryStub) SubmitHomeworkWithText(context.Context, int64, int64, int64, string) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+
 func (commandHomeworkRepositoryStub) ReviewHomework(context.Context, int64, int64) (domain.Homework, error) {
 	return domain.Homework{}, nil
 }
@@ -903,4 +907,293 @@ func TestRenameStudentHandler(t *testing.T) {
 			t.Fatal("repository called for malformed command")
 		}
 	})
+}
+
+type commandRescheduleRepositoryStub struct {
+	lesson    domain.Lesson
+	getErr    error
+	updateErr error
+	updated   domain.Lesson
+}
+
+func (s *commandRescheduleRepositoryStub) GetLessonByID(context.Context, int64) (domain.Lesson, error) {
+	return s.lesson, s.getErr
+}
+
+func (s *commandRescheduleRepositoryStub) RescheduleLesson(_ context.Context, lesson domain.Lesson) (domain.Lesson, error) {
+	if s.updateErr != nil {
+		return domain.Lesson{}, s.updateErr
+	}
+	s.updated = lesson
+	lesson.Version++
+	return lesson, nil
+}
+
+func TestRescheduleLessonHandler(t *testing.T) {
+	t.Run("reschedules lesson", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		lesson := domain.NewLesson(
+			42,
+			time.Date(2027, time.March, 10, 12, 0, 0, 0, time.UTC),
+			"Zoom",
+			"https://zoom.us/j/123",
+		)
+		lesson.ID = 17
+		lesson.Version = 1
+		repository := &commandRescheduleRepositoryStub{lesson: lesson}
+		studentService := service.NewStudentService(startStudentRepositoryStub{
+			student: domain.Student{ID: 42, TelegramID: 4242, Name: "Alex", IsActive: true},
+		})
+		bot.RescheduleLessonHandler(
+			context.Background(),
+			service.NewLessonRescheduleService(repository),
+			studentService,
+			config.Config{TimeZone: time.UTC},
+			commandHandlerAdminID,
+		)
+
+		err := bot.Trigger(
+			"/reschedule_lesson",
+			tele.NewContext(bot.Bot, newCommandMessageUpdate(
+				commandHandlerAdminID,
+				"/reschedule_lesson 17 11-03-2027 14:30",
+				"17 11-03-2027 14:30",
+			)),
+		)
+		if err != nil {
+			t.Fatalf("trigger /reschedule_lesson: %v", err)
+		}
+		if !repository.updated.DateTime.Equal(time.Date(2027, time.March, 11, 14, 30, 0, 0, time.UTC)) {
+			t.Fatalf("new lesson date = %v", repository.updated.DateTime)
+		}
+		got := calls()
+		if len(got) != 2 {
+			t.Fatalf("Telegram API calls = %d, want student notification and tutor response", len(got))
+		}
+		if message := sentText(t, got[0]); !strings.Contains(message, "rescheduled by your tutor") ||
+			!strings.Contains(message, "11-03-2027 14:30") {
+			t.Fatalf("student notification = %q", message)
+		}
+		if message := sentText(t, got[1]); !strings.Contains(message, "rescheduled successfully") {
+			t.Fatalf("tutor response = %q", message)
+		}
+	})
+
+	t.Run("rejects malformed command", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		repository := &commandRescheduleRepositoryStub{}
+		bot.RescheduleLessonHandler(
+			context.Background(),
+			service.NewLessonRescheduleService(repository),
+			nil,
+			config.Config{TimeZone: time.UTC},
+			commandHandlerAdminID,
+		)
+		if err := bot.Trigger(
+			"/reschedule_lesson",
+			tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/reschedule_lesson", "")),
+		); err != nil {
+			t.Fatalf("trigger malformed reschedule: %v", err)
+		}
+		if message := sentText(t, calls()[0]); !strings.HasPrefix(message, "Usage:") {
+			t.Fatalf("response = %q, want usage hint", message)
+		}
+		if repository.updated.ID != 0 {
+			t.Fatal("repository called for malformed command")
+		}
+	})
+}
+
+func TestWeekLessonsHandlerQueriesSevenDays(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	repository := &commandLessonRepositoryStub{}
+	bot.WeekLessonsHandler(
+		context.Background(),
+		service.NewLessonService(repository),
+		config.Config{TimeZone: time.UTC},
+		commandHandlerAdminID,
+	)
+
+	before := time.Now().UTC()
+	err := bot.Trigger(
+		"/week",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/week", "")),
+	)
+	after := time.Now().UTC()
+	if err != nil {
+		t.Fatalf("trigger /week: %v", err)
+	}
+	if repository.getCalls != 1 {
+		t.Fatalf("GetLessonsByPeriod calls = %d, want 1", repository.getCalls)
+	}
+	if repository.to.Sub(repository.from) != 7*24*time.Hour {
+		t.Fatalf("weekly range = %s, want 7 days", repository.to.Sub(repository.from))
+	}
+	if repository.from.Hour() != 0 || repository.from.Minute() != 0 || repository.from.Second() != 0 {
+		t.Fatalf("weekly range does not start at midnight: %v", repository.from)
+	}
+	if repository.from.Before(before.Add(-24*time.Hour)) || repository.from.After(after) {
+		t.Fatalf("weekly range start %v is outside today's UTC date", repository.from)
+	}
+	if len(calls()) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(calls()))
+	}
+}
+
+type writtenSubmissionRepositoryStub struct {
+	homework domain.Homework
+	submittedText string
+}
+
+func (s *writtenSubmissionRepositoryStub) CreateHomework(context.Context, domain.Homework) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+func (s *writtenSubmissionRepositoryStub) GetHomeworkByID(_ context.Context, id int64) (domain.Homework, error) {
+	if s.homework.ID != id { return domain.Homework{}, domain.ErrNotFound }
+	return s.homework, nil
+}
+func (s *writtenSubmissionRepositoryStub) GetHomeworksByStudentID(context.Context, int64) ([]domain.Homework, error) {
+	return []domain.Homework{s.homework}, nil
+}
+func (s *writtenSubmissionRepositoryStub) SubmitHomework(context.Context, int64, int64, int64) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+func (s *writtenSubmissionRepositoryStub) SubmitHomeworkWithText(_ context.Context, homeworkID, studentID, version int64, answer string) (domain.Homework, error) {
+	if s.homework.ID != homeworkID || s.homework.StudentID != studentID ||
+		s.homework.Version != version || s.homework.Status != domain.HomeworkStatusPending {
+		return domain.Homework{}, domain.ErrConflict
+	}
+	s.submittedText = answer
+	s.homework.SubmissionText = answer
+	s.homework.Status = domain.HomeworkStatusSubmitted
+	s.homework.Version++
+	now := time.Now()
+	s.homework.SubmittedAt = &now
+	return s.homework, nil
+}
+func (s *writtenSubmissionRepositoryStub) ReviewHomework(context.Context, int64, int64) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+func (s *writtenSubmissionRepositoryStub) UpdateHomework(context.Context, domain.Homework) (domain.Homework, error) {
+	return domain.Homework{}, nil
+}
+func (s *writtenSubmissionRepositoryStub) DeleteHomework(context.Context, int64, int64) error {
+	return nil
+}
+
+func TestSubmitHomeworkAnswerCommandHandler(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const studentTelegramID int64 = 9301
+	const studentID int64 = 51
+	studentService := service.NewStudentService(startStudentRepositoryStub{
+		student: domain.Student{ID: studentID, TelegramID: studentTelegramID, Name: "Alex", IsActive: true},
+	})
+	repository := &writtenSubmissionRepositoryStub{
+		homework: domain.Homework{
+			ID: 77, StudentID: studentID, Version: 1,
+			Title: "Unit 5", Status: domain.HomeworkStatusPending,
+		},
+	}
+	homeworkService := service.NewHomeworkService(repository)
+	bot.SubmitHomeworkAnswerHandler(context.Background(), studentService, homeworkService, commandHandlerAdminID)
+
+	answer := "I went to school yesterday."
+	err := bot.Trigger(
+		"/submit_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_homework 77 "+answer, "77 "+answer)),
+	)
+	if err != nil {
+		t.Fatalf("submit answer command returned error: %v", err)
+	}
+	if repository.submittedText != answer {
+		t.Fatalf("stored answer = %q, want %q", repository.submittedText, answer)
+	}
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want tutor notification and student confirmation", len(got))
+	}
+	if message := sentText(t, got[0]); !strings.Contains(message, "written answer") || !strings.Contains(message, "Unit 5") {
+		t.Errorf("tutor notification = %q", message)
+	}
+	if _, ok := got[0].params["reply_markup"]; !ok {
+		t.Error("tutor notification does not include the view-answer button")
+	}
+	if message := sentText(t, got[1]); !strings.Contains(message, "submitted successfully") {
+		t.Errorf("student confirmation = %q", message)
+	}
+}
+
+func TestSubmitHomeworkAnswerHandlerRejectsAnotherStudentsHomework(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const studentTelegramID int64 = 9302
+	studentService := service.NewStudentService(startStudentRepositoryStub{
+		student: domain.Student{ID: 52, TelegramID: studentTelegramID, Name: "Alex", IsActive: true},
+	})
+	repository := &writtenSubmissionRepositoryStub{
+		homework: domain.Homework{ID: 77, StudentID: 51, Version: 1, Status: domain.HomeworkStatusPending},
+	}
+	bot.SubmitHomeworkAnswerHandler(
+		context.Background(), studentService, service.NewHomeworkService(repository), commandHandlerAdminID,
+	)
+
+	err := bot.Trigger(
+		"/submit_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_homework 77 My answer", "77 My answer")),
+	)
+	if err != nil {
+		t.Fatalf("submit answer command returned error: %v", err)
+	}
+	got := calls()
+	if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "Homework not found") {
+		t.Fatalf("unexpected API calls: %+v", got)
+	}
+	if repository.submittedText != "" {
+		t.Fatal("homework belonging to another student must not be submitted")
+	}
+}
+
+func TestHelpHandlerShowsTutorCommands(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	bot.HelpHandler(context.Background(), nil, commandHandlerAdminID)
+	if err := bot.Trigger(
+		"/help",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/help", "")),
+	); err != nil {
+		t.Fatalf("trigger tutor /help: %v", err)
+	}
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	message := sentText(t, got[0])
+	for _, want := range []string{"/create_lesson", "/create_homework", "/stats", "/cancel"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("help message = %q, want it to contain %q", message, want)
+		}
+	}
+}
+
+func TestHelpHandlerShowsStudentCommands(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const studentTelegramID int64 = 9303
+	studentService := service.NewStudentService(startStudentRepositoryStub{
+		student: domain.Student{ID: 53, TelegramID: studentTelegramID, Name: "Alex", IsActive: true},
+	})
+	bot.HelpHandler(context.Background(), studentService, commandHandlerAdminID)
+	if err := bot.Trigger(
+		"/help",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/help", "")),
+	); err != nil {
+		t.Fatalf("trigger student /help: %v", err)
+	}
+	got := calls()
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	message := sentText(t, got[0])
+	for _, want := range []string{"/start", "/submit_homework", "My progress"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("help message = %q, want it to contain %q", message, want)
+		}
+	}
 }

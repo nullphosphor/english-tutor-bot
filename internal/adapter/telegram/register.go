@@ -26,6 +26,8 @@ func (b *Bot) RegisterHandlers(
 		adminTelegramID,
 	)
 
+	b.HelpHandler(ctx, studentService, adminTelegramID)
+
 	b.CreateLessonHandler(
 		lessonManager,
 		homeworkCreationManager,
@@ -63,6 +65,7 @@ func (b *Bot) RegisterHandlers(
 		cfg,
 		adminTelegramID,
 	)
+	b.WeekLessonsHandler(ctx, lessonService, cfg, adminTelegramID)
 
 	b.CreateInviteHandler(
 		ctx,
@@ -71,6 +74,10 @@ func (b *Bot) RegisterHandlers(
 	)
 
 	b.RenameStudentHandler(ctx, studentService, adminTelegramID)
+	b.SubmitHomeworkAnswerHandler(ctx, studentService, homeworkService, adminTelegramID)
+	b.TutorStatsHandler(
+		ctx, studentService, lessonService, studentInviteService, homeworkService, cfg, adminTelegramID,
+	)
 
 	b.CreateHomeworkHandler(
 		homeworkCreationManager,

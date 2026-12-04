@@ -47,3 +47,8 @@ jobs:
 
       - name: Build
         run: go build ./...
+
+      - name: Validate operational Make targets
+        run: |
+          make -n db-backup
+          make -n db-restore BACKUP_FILE=/tmp/example.dump

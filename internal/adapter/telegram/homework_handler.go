@@ -46,12 +46,18 @@ func homeworkDeadlineLabel(cfg config.Config, value *time.Time) string {
 
 func buildHomeworkDetails(cfg config.Config, hw domain.Homework) string {
 	var builder strings.Builder
+	status := homeworkStatusLabel(hw.Status)
+	if (hw.Status == "" || hw.Status == domain.HomeworkStatusPending) &&
+		hw.DueAt != nil && hw.DueAt.Before(time.Now()) {
+		status = "Overdue — not completed"
+	}
 	fmt.Fprintf(&builder,
-		"Title: %s\nDescription: %s\nDeadline: %s\nStatus: %s",
+		"Homework ID: %d\nTitle: %s\nDescription: %s\nDeadline: %s\nStatus: %s",
+		hw.ID,
 		hw.Title,
 		hw.Description,
 		homeworkDeadlineLabel(cfg, hw.DueAt),
-		homeworkStatusLabel(hw.Status),
+		status,
 	)
 	if submitted := homeworkTimestampLabel(cfg, hw.SubmittedAt); submitted != "" {
 		fmt.Fprintf(&builder, "\nSubmitted: %s", submitted)
@@ -148,12 +154,11 @@ func buildStudentHomeworkMessageAtPage(
 	for _, hw := range current {
 		messages = append(messages, buildHomeworkDetails(cfg, hw))
 		if hw.Status == "" || hw.Status == domain.HomeworkStatusPending {
-			rows = append(rows, menu.Row(menu.Data(
-				"Mark as completed",
-				"homework_submit",
-				strconv.FormatInt(hw.ID, 10),
-				strconv.FormatInt(hw.Version, 10),
-			)))
+			homeworkID := strconv.FormatInt(hw.ID, 10)
+			rows = append(rows, menu.Row(
+				menu.Data("Write answer", "homework_submit_text", homeworkID),
+				menu.Data("Mark completed", "homework_submit", homeworkID, strconv.FormatInt(hw.Version, 10)),
+			))
 		}
 	}
 	rows = append(rows, addHomeworkPageNavigation(menu, page, len(pages), "homework_page")...)
@@ -200,9 +205,10 @@ func buildAdminStudentHomeworkMessageAtPage(
 				menu.Data("Delete", "homework_delete", id, studentID, version),
 			))
 		case domain.HomeworkStatusSubmitted:
-			rows = append(rows, menu.Row(menu.Data(
-				"Confirm review", "homework_review", id, studentID, version,
-			)))
+			rows = append(rows, menu.Row(
+				menu.Data("View answer", "homework_view_answer", id, studentID, version),
+				menu.Data("Confirm review", "homework_review", id, studentID, version),
+			))
 		}
 	}
 	rows = append(rows, addHomeworkPageNavigation(
@@ -235,4 +241,22 @@ func buildAdminHomeworkEditMenu(
 		homeworkDeadlineLabel(cfg, state.DueAt),
 	)
 	return message, menu
+}
+
+func buildHomeworkSubmissionMessage(homework domain.Homework) (string, *tele.ReplyMarkup) {
+	answer := homework.SubmissionText
+	if answer == "" {
+		answer = "No written answer was provided. The student marked this assignment as completed."
+	}
+	menu := &tele.ReplyMarkup{}
+	menu.Inline(menu.Row(menu.Data(
+		"Back to student's homework",
+		"student_homework",
+		strconv.FormatInt(homework.StudentID, 10),
+	)))
+	return fmt.Sprintf(
+		"Student's answer\n\nHomework: %s\n\n%s",
+		homework.Title,
+		answer,
+	), menu
 }

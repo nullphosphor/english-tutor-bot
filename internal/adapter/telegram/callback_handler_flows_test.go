@@ -183,6 +183,12 @@ func (s *callbackFlowHomeworkRepositoryStub) SubmitHomework(_ context.Context, _
 	return domain.Homework{}, domain.ErrConflict
 }
 
+func (s *callbackFlowHomeworkRepositoryStub) SubmitHomeworkWithText(
+	ctx context.Context, homeworkID, studentID, version int64, submissionText string,
+) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+
 func (s *callbackFlowHomeworkRepositoryStub) ReviewHomework(_ context.Context, _, _ int64) (domain.Homework, error) {
 	return domain.Homework{}, domain.ErrConflict
 }
@@ -936,15 +942,28 @@ func TestCallbackHandlerAdminLessonConfirmationAndStatusCallbacks(t *testing.T) 
 			bot, calls := newTelegramTestBot(t)
 			const adminID int64 = 100
 			repo := &callbackFlowLessonRepositoryStub{lesson: tt.lesson, getLessonErr: tt.getErr, updateLessonErr: tt.updateErr}
+			var studentService *service.StudentService
+			if tt.callback == "cancel_yes|17" {
+				studentService = activeStudentServiceForCallbackFlowTest(4200, 42)
+			}
 			registerCallbackHandlerWithAllDependenciesForTest(
-				bot, nil, service.NewLessonService(repo), nil, nil, nil, nil, nil, callbackConfigForTest(), adminID,
+				bot, nil, service.NewLessonService(repo), studentService, nil, nil, nil, nil, callbackConfigForTest(), adminID,
 			)
 			if err := triggerCallbackForTest(t, bot, newCallbackUpdate(adminID, "Teacher", tt.callback)); err != nil {
 				t.Fatalf("CallbackHandler returned error: %v", err)
 			}
 			got := calls()
-			if len(got) != 2 { t.Fatalf("Telegram API calls = %d, want 2", len(got)) }
-			if message := sentText(t, got[1]); !strings.Contains(message, tt.wantMessage) {
+			wantCalls := 2
+			responseIndex := 1
+			if tt.callback == "cancel_yes|17" {
+				wantCalls = 3
+				if message := sentText(t, got[1]); !strings.Contains(message, "lesson has been cancelled by your tutor") {
+					t.Errorf("student cancellation notification = %q", message)
+				}
+				responseIndex = 2
+			}
+			if len(got) != wantCalls { t.Fatalf("Telegram API calls = %d, want %d", len(got), wantCalls) }
+			if message := sentText(t, got[responseIndex]); !strings.Contains(message, tt.wantMessage) {
 				t.Errorf("message = %q, want it to contain %q", message, tt.wantMessage)
 			}
 			if tt.getErr == nil && tt.wantMessage == "Enjoy your day off!" && repo.updateLessonCalls != 1 {
@@ -1020,7 +1039,7 @@ func TestCallbackHandlerAdminStudentInviteApproveAndReject(t *testing.T) {
 		if message := sentText(t, got[1]); !strings.Contains(message, "registration request has been approved") {
 			t.Errorf("student notification = %q", message)
 		}
-		for _, want := range []string{"The student has been successfully registered", "Telegram ID: 1200", "Student name:  Charlie", "Active: true"} {
+		for _, want := range []string{"The student has been successfully registered", "Telegram ID: 1200", "Student name: Charlie", "Active: true"} {
 			if message := sentText(t, got[2]); !strings.Contains(message, want) { t.Errorf("message = %q, want it to contain %q", message, want) }
 		}
 	})
@@ -1460,7 +1479,7 @@ func TestCallbackHandlerPendingInvitePages(t *testing.T) {
 			t.Errorf("pending invite page = %q, want it to contain %q", message, want)
 		}
 	}
-	if strings.Contains(message, "Request ID: 1") {
+	if strings.Contains(message, "\nRequest ID: 1\n") {
 		t.Errorf("second page unexpectedly contains the first request: %q", message)
 	}
 }

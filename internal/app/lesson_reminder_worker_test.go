@@ -36,3 +36,29 @@ func TestLessonReminderMessages(t *testing.T) {
 		t.Fatalf("one-hour reminder = %q", studentMessage)
 	}
 }
+
+func TestHomeworkReminderMessages(t *testing.T) {
+	location := time.FixedZone("test", 2*60*60)
+	reminder := domain.HomeworkReminder{
+		StudentName: "Alex",
+		Title:       "Unit 4 vocabulary",
+		DueAt:       time.Date(2027, time.March, 4, 12, 30, 0, 0, time.UTC),
+		Type:        domain.HomeworkReminder24Hours,
+	}
+	studentMessage, tutorMessage := homeworkReminderMessages(reminder, location)
+	for _, want := range []string{"Unit 4 vocabulary", "about 24 hours", "04-03-2027 14:30"} {
+		if !strings.Contains(studentMessage, want) {
+			t.Errorf("student reminder = %q, want it to contain %q", studentMessage, want)
+		}
+	}
+	for _, want := range []string{"Alex", "Unit 4 vocabulary", "about 24 hours", "04-03-2027 14:30"} {
+		if !strings.Contains(tutorMessage, want) {
+			t.Errorf("tutor reminder = %q, want it to contain %q", tutorMessage, want)
+		}
+	}
+	reminder.Type = domain.HomeworkReminder1Hour
+	studentMessage, tutorMessage = homeworkReminderMessages(reminder, location)
+	if !strings.Contains(studentMessage, "about 1 hour") || !strings.Contains(tutorMessage, "about 1 hour") {
+		t.Errorf("one-hour reminders = %q / %q", studentMessage, tutorMessage)
+	}
+}

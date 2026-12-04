@@ -13,19 +13,23 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 - **Student management** — view active and inactive students, activate or deactivate accounts, and rename students.
 - **Student invitations** — generate registration links with a 24-hour expiration period.
 - **Registration approval** — review pending registration requests from the tutor menu, approve or reject them, and notify students of the decision.
+- **Tutor statistics** — view active/inactive students, pending registrations, upcoming lessons, submitted homework, and overdue assignments.
 - **Lesson scheduling** — create lessons with a date, time, meeting platform, and meeting URL.
 - **Lesson lifecycle management** — start, finish, and cancel scheduled lessons.
-- **Daily schedule** — view lessons scheduled for the current day and track their duration.
+- **Schedule management** — view today's lessons or the upcoming 7 days, start, finish, cancel, and reschedule lessons.
 - **Lesson reminders** — send reminders to both tutor and student around 24 hours and 1 hour before a scheduled lesson.
 - **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
 - **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
+- **Homework deadline reminders** — notify the student and tutor around 24 hours and 1 hour before a deadline; delivery is tracked independently for each recipient.
+- **Homework deadline reminders** — automatically remind students around 24 hours and 1 hour before a pending assignment is due.
 - **Paginated homework lists** — keep long assignment lists within Telegram's message-size limit.
 
 ### Student
 
 - **Registration** — join the bot through an invitation link and wait for tutor approval.
-- **Upcoming lessons** — view scheduled lessons and meeting details, with automatic reminders around 24 hours and 1 hour before each lesson.
-- **Homework** — view assigned homework and deadlines, mark assignments as completed, and see when the tutor has reviewed them.
+- **Upcoming lessons** — view scheduled lessons and meeting details in pages, with automatic reminders around 24 hours and 1 hour before each lesson.
+- **Homework and progress** — view assignments and deadlines, send a written answer or mark work complete, and see when the tutor has reviewed it. A progress summary shows lesson and homework totals.
+- **Progress overview** — see lesson history totals and homework completion/review counts.
 
 ## Tech Stack
 
@@ -216,11 +220,18 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | Command | Access | Description |
 |---|---|---|
 | `/start` | Everyone | Open the appropriate menu based on the user's role. |
+| `/help` | Everyone | Show commands and usage guidance for the user's role. |
 | `/create_invite <student name>` | Tutor | Generate a student registration invitation. |
 | `/create_lesson` | Tutor | Start creating a lesson. |
 | `/create_homework` | Tutor | Start assigning homework. |
 | `/today` | Tutor | Display today's scheduled lessons. |
+| `/stats` | Tutor | Display student, lesson, and homework statistics. |
+| `/submit_homework <homework ID> <answer>` | Student | Submit a written answer of up to 3500 characters. |
+| `/week` | Tutor | Display lessons scheduled over the next 7 days. |
+| `/reschedule_lesson <lesson ID> <DD-MM-YYYY HH:MM>` | Tutor | Move a scheduled lesson to a new future date and time. |
 | `/rename_student <student ID> <new name>` | Tutor | Change a student's display name. |
+| `/stats` | Tutor | Show a summary of students, lessons, and homework. |
+| `/submit_homework <homework ID> <answer>` | Student | Submit a written answer to an assigned homework task. |
 | `/cancel` | Tutor | Cancel the active lesson, homework, or invitation creation dialog. |
 
 Most other operations are available through inline keyboard menus.
@@ -249,7 +260,7 @@ Lesson dates use the following format:
 DD-MM-YYYY HH:MM
 ```
 
-The configured `TIME_ZONE` is used when interpreting and displaying dates.
+The configured `TIME_ZONE` is used when interpreting and displaying dates. Meeting URLs must be HTTPS links for the selected platform and cannot exceed 2048 bytes. A scheduled lesson can be rescheduled with `/reschedule_lesson`; only scheduled lessons can be moved. The bot sends lesson and homework deadline reminders to the student and tutor around 24 hours and 1 hour before the relevant time. Reminder delivery is retried after bot downtime while the lesson or deadline is still in the future.
 
 Lessons have the following lifecycle statuses:
 
@@ -263,7 +274,7 @@ in_progress
 completed
 ```
 
-A scheduled or in-progress lesson can also be cancelled. The bot sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
+A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Pending homework with a deadline also triggers student reminders near 24 hours and 1 hour before it is due. Changing a homework deadline resets its reminder delivery state. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
 
 ## Student Registration Workflow
 
@@ -278,13 +289,13 @@ Invitation tokens are stored as SHA-256 hashes rather than as plaintext tokens.
 
 ## Homework Workflow
 
-1. The tutor assigns homework and optionally sets a deadline.
+1. The tutor assigns homework and optionally sets a deadline. The student receives the assignment details immediately.
 2. The student sees the assignment with the `pending` status.
-3. The student marks the assignment as completed; its status changes to `submitted`.
-4. The tutor receives a Telegram notification and confirms the review.
+3. The student can mark the assignment as completed from the homework menu or submit a written answer with `/submit_homework <homework ID> <answer>`; its status changes to `submitted`.
+4. The tutor receives a Telegram notification. For written submissions, the tutor can open the answer from the homework list, then confirm the review.
 5. The status changes to `reviewed`, and the student receives a notification.
 
-Only the assigned active student can submit homework. Status transitions use optimistic version checks, so repeated or outdated inline-button callbacks cannot submit or review the same assignment twice. Submitted and reviewed assignments can no longer be edited or deleted.
+Only the assigned active student can submit homework. Status transitions use optimistic version checks, so repeated or outdated inline-button callbacks cannot submit or review the same assignment twice. Submitted and reviewed assignments can no longer be edited or deleted. Students are notified when homework is assigned, updated, or removed. Pending assignments with deadlines also trigger reminders near 24 hours and 1 hour before they are due.
 
 ## Database Migrations
 
@@ -341,8 +352,28 @@ make migrate-create name=your_migration_name
 | `make rollback` | Roll back one migration and stop the bot first. |
 | `make test` | Run Go tests. |
 | `make check` | Run tests, `go vet`, and build. |
+| `make db-backup` | Create a compressed PostgreSQL backup in `backups/`. |
+| `make db-restore BACKUP_FILE=...` | Restore a backup after an explicit destructive confirmation. |
 
 `make down` stops containers; it does not roll back database migrations. Use `make migrate-down` for a schema rollback. A migration rollback does not revert Go code. After rolling back, run a compatible application version.
+
+## Database Backups
+
+Create a compressed PostgreSQL backup on the host:
+
+```bash
+make db-backup
+```
+
+Backup files are written to `backups/` and are excluded from Git. Copy them to storage outside the VPS as well; a backup on the same server does not protect against server or disk loss.
+
+Restore a backup:
+
+```bash
+make db-restore BACKUP_FILE=backups/your-backup.dump
+```
+
+**Warning:** restoring replaces database objects and data from the selected backup. The command stops the bot, asks for the explicit word `restore`, restores the archive, and starts the bot again. Verify backups periodically by restoring one into a separate test environment.
 
 ## Testing
 

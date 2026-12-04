@@ -540,10 +540,32 @@ func TestHomeworkRepositorySubmissionAndReviewLifecycle(t *testing.T) {
 	if _, err := homeworkRepo.SubmitHomework(ctx, homework.ID, otherStudent.ID, homework.Version); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("SubmitHomework() for another student error = %v, want %v", err, domain.ErrConflict)
 	}
-	submitted, err := homeworkRepo.SubmitHomework(ctx, homework.ID, student.ID, homework.Version)
-	if err != nil { t.Fatalf("SubmitHomework() error = %v", err) }
+	const answer = "I completed the exercises: the past tense of go is went."
+	submitted, err := homeworkRepo.SubmitHomeworkWithText(ctx, homework.ID, student.ID, homework.Version, answer)
+	if err != nil { t.Fatalf("SubmitHomeworkWithText() error = %v", err) }
 	if submitted.Status != domain.HomeworkStatusSubmitted || submitted.SubmittedAt == nil || submitted.ReviewedAt != nil || submitted.Version != homework.Version+1 {
 		t.Fatalf("submitted homework = %+v, unexpected state", submitted)
+	}
+	if submitted.SubmissionText != answer {
+		t.Fatalf("SubmissionText = %q, want %q", submitted.SubmissionText, answer)
+	}
+	loaded, err := homeworkRepo.GetHomeworkByID(ctx, homework.ID)
+	if err != nil { t.Fatalf("GetHomeworkByID() after submission: %v", err) }
+	if loaded.SubmissionText != answer {
+		t.Fatalf("loaded SubmissionText = %q, want %q", loaded.SubmissionText, answer)
+	}
+	listed, err := homeworkRepo.GetHomeworksByStudentID(ctx, student.ID)
+	if err != nil {
+		t.Fatalf("GetHomeworksByStudentID() after written submission: %v", err)
+	}
+	foundAnswer := false
+	for _, item := range listed {
+		if item.ID == homework.ID && item.SubmissionText == answer {
+			foundAnswer = true
+		}
+	}
+	if !foundAnswer {
+		t.Fatal("student homework list did not include the written answer")
 	}
 	if _, err := homeworkRepo.SubmitHomework(ctx, homework.ID, student.ID, homework.Version); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("SubmitHomework() repeated/stale error = %v, want %v", err, domain.ErrConflict)
@@ -915,5 +937,348 @@ func TestLessonRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) 
 	}
 	if len(reminders) != 0 {
 		t.Fatalf("GetDueReminders() after all deliveries = %+v, want no pending reminders", reminders)
+	}
+
+	// Simulate the bot being offline during both nominal reminder windows.
+	late24Hours := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(20*time.Hour))
+	late1Hour := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(4*time.Hour))
+	catchUpNow := now.Add(3*time.Hour + 20*time.Minute)
+	reminders, err = lessonRepo.GetDueReminders(ctx, catchUpNow)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after downtime error = %v", err)
+	}
+	byLesson = make(map[int64]domain.LessonReminder, len(reminders))
+	for _, reminder := range reminders {
+		byLesson[reminder.LessonID] = reminder
+	}
+	if byLesson[late24Hours.ID].Type != domain.LessonReminder24Hours {
+		t.Fatalf("late 24-hour reminder = %+v", byLesson[late24Hours.ID])
+	}
+	if byLesson[late1Hour.ID].Type != domain.LessonReminder1Hour {
+		t.Fatalf("late 1-hour reminder = %+v", byLesson[late1Hour.ID])
+	}
+}
+
+
+func TestLessonRepositoryRescheduleIsOptimisticAndResetsReminders(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	lessonRepo := postgres.NewLessonRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 24001, "Reschedule Student")
+	now := time.Date(2027, time.May, 5, 10, 0, 0, 0, time.UTC)
+
+	original := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(24*time.Hour))
+	conflicting := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(36*time.Hour))
+
+	for _, recipient := range []domain.LessonReminderRecipient{
+		domain.LessonReminderStudent,
+		domain.LessonReminderTutor,
+	} {
+		if err := lessonRepo.MarkReminderSent(
+			ctx, original.ID, domain.LessonReminder24Hours, recipient, now,
+		); err != nil {
+			t.Fatalf("mark original reminder for %s: %v", recipient, err)
+		}
+	}
+
+	original.DateTime = now.Add(48 * time.Hour)
+	updated, err := lessonRepo.RescheduleLesson(ctx, original)
+	if err != nil {
+		t.Fatalf("RescheduleLesson() error = %v", err)
+	}
+	if !updated.DateTime.Equal(original.DateTime) || updated.Version != original.Version+1 {
+		t.Fatalf("rescheduled lesson = %+v, want date %v and version %d", updated, original.DateTime, original.Version+1)
+	}
+	original.Version = updated.Version
+
+	reminders, err := lessonRepo.GetDueReminders(ctx, now.Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("GetDueReminders() after reschedule error = %v", err)
+	}
+	var resetReminder *domain.LessonReminder
+	for i := range reminders {
+		if reminders[i].LessonID == original.ID {
+			resetReminder = &reminders[i]
+			break
+		}
+	}
+	if resetReminder == nil || resetReminder.StudentSent || resetReminder.TutorSent {
+		t.Fatalf("rescheduled reminder flags were not reset: %+v", resetReminder)
+	}
+
+	original.DateTime = conflicting.DateTime
+	if _, err := lessonRepo.RescheduleLesson(ctx, original); !errors.Is(err, domain.ErrDuplicateLesson) {
+		t.Fatalf("reschedule to existing slot error = %v, want %v", err, domain.ErrDuplicateLesson)
+	}
+
+	stale := original
+	stale.Version--
+	stale.DateTime = now.Add(72 * time.Hour)
+	if _, err := lessonRepo.RescheduleLesson(ctx, stale); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("reschedule with stale version error = %v, want %v", err, domain.ErrConflict)
+	}
+}
+
+func TestHomeworkRepositoryDeadlineReminders(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	homeworkRepo := postgres.NewHomeworkRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 45001, "Deadline Student")
+	now := time.Date(2027, time.April, 2, 10, 0, 0, 0, time.UTC)
+
+	due24Hours := now.Add(24 * time.Hour)
+	homework24Hours, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 24", "Complete the 24 hour exercise", &due24Hours,
+	))
+	if err != nil {
+		t.Fatalf("create 24-hour homework: %v", err)
+	}
+	due1Hour := now.Add(time.Hour)
+	homework1Hour, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 1", "Complete the one hour exercise", &due1Hour,
+	))
+	if err != nil {
+		t.Fatalf("create 1-hour homework: %v", err)
+	}
+
+	reminders, err := homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() error = %v", err)
+	}
+	byHomework := make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	if len(byHomework) != 2 {
+		t.Fatalf("due reminders = %d, want 2", len(byHomework))
+	}
+	if byHomework[homework24Hours.ID].Type != domain.HomeworkReminder24Hours {
+		t.Fatalf("24-hour reminder = %+v", byHomework[homework24Hours.ID])
+	}
+	if byHomework[homework1Hour.ID].Type != domain.HomeworkReminder1Hour {
+		t.Fatalf("1-hour reminder = %+v", byHomework[homework1Hour.ID])
+	}
+
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework24Hours.ID, domain.HomeworkReminder24Hours, domain.HomeworkReminderStudent, now); err != nil {
+		t.Fatalf("mark 24-hour student reminder sent: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after student delivery error = %v", err)
+	}
+	partial := false
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID {
+			partial = reminder.StudentSent && !reminder.TutorSent
+		}
+	}
+	if !partial {
+		t.Fatal("expected reminder to remain pending for tutor after student delivery")
+	}
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework24Hours.ID, domain.HomeworkReminder24Hours, domain.HomeworkReminderTutor, now); err != nil {
+		t.Fatalf("mark 24-hour tutor reminder sent: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after both deliveries error = %v", err)
+	}
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID {
+			t.Fatal("fully delivered 24-hour reminder should not be returned again")
+		}
+	}
+
+	updated, err := homeworkRepo.GetHomeworkByID(ctx, homework24Hours.ID)
+	if err != nil {
+		t.Fatalf("get homework before deadline update: %v", err)
+	}
+	updated.Title = "Unit 24 updated"
+	if _, err := homeworkRepo.UpdateHomework(ctx, updated); err != nil {
+		t.Fatalf("update homework title: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("get reminders after title update: %v", err)
+	}
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID {
+			t.Fatal("changing the title must not reset deadline reminder delivery")
+		}
+	}
+
+	updated, err = homeworkRepo.GetHomeworkByID(ctx, homework24Hours.ID)
+	if err != nil {
+		t.Fatalf("get homework before changing deadline: %v", err)
+	}
+	newDueAt := now.Add(23 * time.Hour)
+	updated.DueAt = &newDueAt
+	if _, err := homeworkRepo.UpdateHomework(ctx, updated); err != nil {
+		t.Fatalf("update homework deadline: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("get reminders after deadline update: %v", err)
+	}
+	found := false
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID && reminder.Type == domain.HomeworkReminder24Hours {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("changing the deadline should make its reminder eligible again")
+	}
+
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, domain.HomeworkReminderStudent, now); err != nil {
+		t.Fatalf("mark 1-hour reminder sent: %v", err)
+	}
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, domain.HomeworkReminderStudent, now); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("duplicate reminder mark error = %v, want %v", err, domain.ErrConflict)
+	}
+}
+
+
+func TestHomeworkRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	homeworkRepo := postgres.NewHomeworkRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 25001, "Homework Reminder Student")
+	now := time.Date(2027, time.July, 8, 10, 0, 0, 0, time.UTC)
+	due24 := now.Add(24 * time.Hour)
+	due1 := now.Add(time.Hour)
+
+	homework24, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 1", "Complete the exercises", &due24,
+	))
+	if err != nil {
+		t.Fatalf("create 24-hour homework: %v", err)
+	}
+	homework1, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 2", "Complete the exercises", &due1,
+	))
+	if err != nil {
+		t.Fatalf("create 1-hour homework: %v", err)
+	}
+
+	reminders, err := homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() error = %v", err)
+	}
+	if len(reminders) != 2 {
+		t.Fatalf("GetDueHomeworkReminders() returned %d reminders, want 2", len(reminders))
+	}
+	byHomework := make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	if byHomework[homework24.ID].Type != domain.HomeworkReminder24Hours {
+		t.Fatalf("24-hour homework reminder = %+v", byHomework[homework24.ID])
+	}
+	if byHomework[homework1.ID].Type != domain.HomeworkReminder1Hour {
+		t.Fatalf("1-hour homework reminder = %+v", byHomework[homework1.ID])
+	}
+
+	if err := homeworkRepo.MarkHomeworkReminderSent(
+		ctx, homework24.ID, domain.HomeworkReminder24Hours,
+		domain.HomeworkReminderStudent, now,
+	); err != nil {
+		t.Fatalf("mark student 24-hour homework reminder: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after student delivery error = %v", err)
+	}
+	byHomework = make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	partial := byHomework[homework24.ID]
+	if !partial.StudentSent || partial.TutorSent {
+		t.Fatalf("recipient delivery flags = student:%t tutor:%t, want true/false", partial.StudentSent, partial.TutorSent)
+	}
+
+	for _, homework := range []struct {
+		id int64
+		kind domain.HomeworkReminderType
+	}{
+		{id: homework24.ID, kind: domain.HomeworkReminder24Hours},
+		{id: homework1.ID, kind: domain.HomeworkReminder1Hour},
+	} {
+		for _, recipient := range []domain.HomeworkReminderRecipient{
+			domain.HomeworkReminderStudent,
+			domain.HomeworkReminderTutor,
+		} {
+			if homework.id == homework24.ID && recipient == domain.HomeworkReminderStudent {
+				continue
+			}
+			if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework.id, homework.kind, recipient, now); err != nil {
+				t.Fatalf("mark %s reminder for homework %d: %v", recipient, homework.id, err)
+			}
+		}
+	}
+
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after all deliveries error = %v", err)
+	}
+	if len(reminders) != 0 {
+		t.Fatalf("GetDueHomeworkReminders() after all deliveries = %+v, want none", reminders)
+	}
+
+	// Changing a deadline clears prior reminder markers so the new due time is tracked.
+	newDue := now.Add(48 * time.Hour)
+	homework24.DueAt = &newDue
+	updatedHomework, err := homeworkRepo.UpdateHomework(ctx, homework24)
+	if err != nil {
+		t.Fatalf("update homework deadline: %v", err)
+	}
+	newReminderNow := now.Add(24 * time.Hour)
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, newReminderNow)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after deadline change error = %v", err)
+	}
+	var reset *domain.HomeworkReminder
+	for i := range reminders {
+		if reminders[i].HomeworkID == homework24.ID {
+			reset = &reminders[i]
+			break
+		}
+	}
+	if reset == nil || reset.StudentSent || reset.TutorSent || updatedHomework.Version != homework24.Version+1 {
+		t.Fatalf("deadline change did not reset recipient reminders: reminder=%+v updated=%+v", reset, updatedHomework)
+	}
+
+	// A bot restart during a reminder window should not permanently lose a notification.
+	late24 := now.Add(20 * time.Hour)
+	late1 := now.Add(4 * time.Hour)
+	homeworkLate24, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 3", "Complete the exercises", &late24,
+	))
+	if err != nil {
+		t.Fatalf("create late 24-hour reminder homework: %v", err)
+	}
+	homeworkLate1, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 4", "Complete the exercises", &late1,
+	))
+	if err != nil {
+		t.Fatalf("create late 1-hour reminder homework: %v", err)
+	}
+	catchUpNow := now.Add(3*time.Hour + 20*time.Minute)
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, catchUpNow)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after downtime error = %v", err)
+	}
+	byHomework = make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	if byHomework[homeworkLate24.ID].Type != domain.HomeworkReminder24Hours {
+		t.Fatalf("late 24-hour homework reminder = %+v", byHomework[homeworkLate24.ID])
+	}
+	if byHomework[homeworkLate1.ID].Type != domain.HomeworkReminder1Hour {
+		t.Fatalf("late 1-hour homework reminder = %+v", byHomework[homeworkLate1.ID])
 	}
 }

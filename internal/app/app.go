@@ -77,6 +77,8 @@ func Run() error {
 		cfg,
 		cfg.AdminTelegramID,
 	)
+	lessonRescheduleService := service.NewLessonRescheduleService(lessonRepository)
+	bot.RescheduleLessonHandler(appCtx, lessonRescheduleService, studentService, cfg, cfg.AdminTelegramID)
 
 	wg.Go(func() {
 		bot.Start()
@@ -85,6 +87,11 @@ func Run() error {
 	reminderService := service.NewLessonReminderService(lessonRepository)
 	wg.Go(func() {
 		runLessonReminderWorker(appCtx, reminderService, bot, cfg.AdminTelegramID, cfg.TimeZone)
+	})
+
+	homeworkReminderService := service.NewHomeworkReminderService(homeworkRepository)
+	wg.Go(func() {
+		runHomeworkReminderWorker(appCtx, homeworkReminderService, bot, cfg.AdminTelegramID, cfg.TimeZone)
 	})
 
 	<-shutdownCtx.Done()
