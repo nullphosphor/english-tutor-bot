@@ -10,12 +10,13 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 
 ### Tutor
 
-- **Student management** — view active and inactive students, activate or deactivate accounts.
+- **Student management** — view active and inactive students, activate or deactivate accounts, and rename students.
 - **Student invitations** — generate registration links with a 24-hour expiration period.
-- **Registration approval** — review and approve or reject incoming student registration requests; students are notified of the decision.
+- **Registration approval** — review pending registration requests from the tutor menu, approve or reject them, and notify students of the decision.
 - **Lesson scheduling** — create lessons with a date, time, meeting platform, and meeting URL.
 - **Lesson lifecycle management** — start, finish, and cancel scheduled lessons.
 - **Daily schedule** — view lessons scheduled for the current day and track their duration.
+- **Lesson reminders** — send reminders to both tutor and student around 24 hours and 1 hour before a scheduled lesson.
 - **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
 - **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
 - **Paginated homework lists** — keep long assignment lists within Telegram's message-size limit.
@@ -23,7 +24,7 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 ### Student
 
 - **Registration** — join the bot through an invitation link and wait for tutor approval.
-- **Upcoming lessons** — view scheduled lessons and meeting details.
+- **Upcoming lessons** — view scheduled lessons and meeting details, with automatic reminders around 24 hours and 1 hour before each lesson.
 - **Homework** — view assigned homework and deadlines, mark assignments as completed, and see when the tutor has reviewed them.
 
 ## Tech Stack
@@ -219,10 +220,12 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | `/create_lesson` | Tutor | Start creating a lesson. |
 | `/create_homework` | Tutor | Start assigning homework. |
 | `/today` | Tutor | Display today's scheduled lessons. |
+| `/rename_student <student ID> <new name>` | Tutor | Change a student's display name. |
+| `/cancel` | Tutor | Cancel the active lesson, homework, or invitation creation dialog. |
 
 Most other operations are available through inline keyboard menus.
 
-Interactive lesson, homework, and invitation creation dialogs expire after 30 minutes of inactivity. Start the corresponding command again if a dialog expires.
+Interactive lesson, homework, and invitation creation dialogs expire after 30 minutes of inactivity. Use `/cancel` to cancel the current dialog at any time before it starts saving. Start the corresponding command again if a dialog expires.
 
 ## Lesson Workflow
 
@@ -260,7 +263,7 @@ in_progress
 completed
 ```
 
-A scheduled or in-progress lesson can also be cancelled.
+A scheduled or in-progress lesson can also be cancelled. The bot sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
 
 ## Student Registration Workflow
 
