@@ -523,6 +523,20 @@ func (b *Bot) CallbackHandler(
 				return c.Edit("Student invitation creation was cancelled.")
 			case "today_lessons":
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
+			case "today_lessons_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen today's schedule.")
+				}
+				return b.editTodayLessonsAtPage(ctx, c, lessonService, cfg, page)
+			case "week_lessons":
+				return b.editWeekLessons(ctx, c, lessonService, cfg, 0)
+			case "week_lessons_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen the weekly schedule.")
+				}
+				return b.editWeekLessons(ctx, c, lessonService, cfg, page)
 			case "pending_invites":
 				invites, err := studentInviteService.GetPendingInvites(ctx)
 				if err != nil {
