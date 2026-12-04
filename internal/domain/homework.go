@@ -26,8 +26,9 @@ type Homework struct {
 	ID          int64
 	StudentID   int64
 	Title       string
-	Description string
-	DueAt       *time.Time
+	Description     string
+	SubmissionText string
+	DueAt           *time.Time
 	CreatedAt   time.Time
 
 	Status      HomeworkStatus
