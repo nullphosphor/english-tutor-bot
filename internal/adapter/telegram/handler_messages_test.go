@@ -424,3 +424,25 @@ func TestBuildTutorStatsMessage(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildHomeworkSubmissionMessage(t *testing.T) {
+	homework := domain.Homework{
+		ID: 77, StudentID: 42, Title: "Unit 5",
+		SubmissionText: "I went to school yesterday.",
+	}
+	message, menu := buildHomeworkSubmissionMessage(homework)
+	for _, want := range []string{"Student's answer", "Unit 5", homework.SubmissionText} {
+		if !strings.Contains(message, want) {
+			t.Errorf("answer message = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("answer message menu is nil")
+	}
+
+	homework.SubmissionText = ""
+	message, _ = buildHomeworkSubmissionMessage(homework)
+	if !strings.Contains(message, "No written answer was provided") {
+		t.Errorf("empty answer message = %q", message)
+	}
+}
