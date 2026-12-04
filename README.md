@@ -91,13 +91,13 @@ For a local Go installation:
 
 - Go 1.27.3 or compatible version.
 - PostgreSQL.
-- golang-migrate CLI.
+- golang-migrate CLI (only for native PostgreSQL migrations or creating migration files).
 - A Telegram bot token from [@BotFather](https://t.me/BotFather).
 
 For Docker deployment:
 
 - Docker Engine.
-- Docker Compose.
+- Docker Compose plugin.
 
 ### 1. Clone the repository
 
@@ -152,7 +152,7 @@ openssl rand -hex 32
 Docker Compose is the recommended way to start the application.
 
 ```bash
-docker compose up --build -d
+make up
 ```
 
 The deployment starts three services:
@@ -164,19 +164,19 @@ The deployment starts three services:
 Check the running services:
 
 ```bash
-docker compose ps
+make ps
 ```
 
 View bot logs:
 
 ```bash
-docker compose logs -f bot
+make logs
 ```
 
 Stop the application:
 
 ```bash
-docker compose down
+make down
 ```
 
 The PostgreSQL data volume is preserved when using `docker compose down`.
@@ -195,16 +195,16 @@ Start PostgreSQL and create the application database.
 
 Configure `DATABASE_URL` in `.env` to point to your local PostgreSQL instance.
 
-Apply migrations:
+Apply migrations to a PostgreSQL instance managed outside Docker Compose:
 
 ```bash
-make migrate-up
+make migrate-up-local
 ```
 
 Run the application:
 
 ```bash
-go run ./cmd/bot
+make bot-run
 ```
 
 The application will load its configuration, initialize the PostgreSQL connection pool, register Telegram handlers, and start polling for updates.
@@ -284,13 +284,15 @@ Only the assigned active student can submit homework. Status transitions use opt
 
 Database schema changes are managed with `golang-migrate`.
 
-Apply all pending migrations:
+Apply pending migrations to the Docker Compose database:
 
 ```bash
 make migrate-up
 ```
 
-Roll back the most recent migration:
+The normal `make up` command also applies pending migrations before starting the bot.
+
+Roll back the latest migration (the bot is stopped first):
 
 ```bash
 make migrate-down
@@ -302,17 +304,39 @@ Roll back multiple migrations:
 make migrate-down STEPS=2
 ```
 
+Roll back every migration. This requires interactive confirmation:
+
+```bash
+make migrate-down-all
+```
+
 Check the current migration version:
 
 ```bash
 make migrate-version
 ```
 
-Create a new migration:
+For a PostgreSQL instance managed outside Docker Compose, use `make migrate-up-local` or `make migrate-down-local`. These targets require the `migrate` CLI and read `DATABASE_URL` from the shell or `.env`.
+
+Create a new sequential migration (requires the `migrate` CLI):
 
 ```bash
 make migrate-create name=your_migration_name
 ```
+
+### Common commands
+
+| Command | Action |
+|---|---|
+| `make up` | Build the bot, apply pending migrations, and start services. |
+| `make down` | Stop and remove containers; preserve the database volume. |
+| `make ps` | Show Compose service status. |
+| `make logs` | Follow bot logs. |
+| `make rollback` | Roll back one migration and stop the bot first. |
+| `make test` | Run Go tests. |
+| `make check` | Run tests, `go vet`, and build. |
+
+`make down` stops containers; it does not roll back database migrations. Use `make migrate-down` for a schema rollback. A migration rollback does not revert Go code. After rolling back, run a compatible application version.
 
 ## Testing
 
