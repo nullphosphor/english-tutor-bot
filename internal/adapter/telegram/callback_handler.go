@@ -61,6 +61,34 @@ func (b *Bot) CallbackHandler(
 			switch button {
 			case "":
 				return c.Send("invalid button.")
+			case "homework_view_answer":
+				homeworkID, err := strconv.ParseInt(callbackPayload, 10, 64)
+				if err != nil || homeworkID <= 0 {
+					return c.Send("Invalid homework ID. Please refresh the student's homework list.")
+				}
+				studentID, err := strconv.ParseInt(callbackPayload2, 10, 64)
+				if err != nil || studentID <= 0 {
+					return c.Send("Invalid student ID. Please refresh the student's homework list.")
+				}
+				version, err := strconv.ParseInt(callbackPayload3, 10, 64)
+				if err != nil || version <= 0 {
+					return c.Send("This answer button is outdated. Please refresh the student's homework list.")
+				}
+				homework, err := homeworkService.GetHomeworkByID(ctx, homeworkID)
+				if err != nil && !errors.Is(err, domain.ErrNotFound) {
+					return fmt.Errorf("get homework answer: %w", err)
+				}
+				if err != nil || homework.StudentID != studentID ||
+					homework.Version != version || homework.Status != domain.HomeworkStatusSubmitted {
+					homeworks, getErr := homeworkService.GetHomeworksByStudentID(ctx, studentID)
+					if getErr != nil {
+						return fmt.Errorf("refresh student homework after stale answer button: %w", getErr)
+					}
+					message, menu := buildAdminStudentHomeworkMessage(cfg, homeworks)
+					return c.Edit("This homework has changed. The list has been refreshed.\n\n"+message, menu)
+				}
+				message, menu := buildHomeworkSubmissionMessage(homework)
+				return c.Edit(message, menu)
 			case "homework_review":
 				return b.handleHomeworkReview(
 					ctx, c, homeworkService, studentService, cfg,
