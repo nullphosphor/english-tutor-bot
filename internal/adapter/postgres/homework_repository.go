@@ -164,7 +164,9 @@ func (r *HomeworkRepository) UpdateHomework(
 		due_at=$3,
 		version=version+1,
 		reminder_24h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_24h_student_sent_at END,
-		reminder_1h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_student_sent_at END
+		reminder_24h_tutor_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_24h_tutor_sent_at END,
+		reminder_1h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_student_sent_at END,
+		reminder_1h_tutor_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_tutor_sent_at END
 	WHERE id=$4 AND version=$5 AND status='pending'
 	RETURNING id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at;
 	`
