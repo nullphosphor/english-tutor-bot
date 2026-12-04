@@ -77,6 +77,8 @@ func Run() error {
 		cfg,
 		cfg.AdminTelegramID,
 	)
+	lessonRescheduleService := service.NewLessonRescheduleService(lessonRepository)
+	bot.RescheduleLessonHandler(appCtx, lessonRescheduleService, cfg, cfg.AdminTelegramID)
 
 	wg.Go(func() {
 		bot.Start()
