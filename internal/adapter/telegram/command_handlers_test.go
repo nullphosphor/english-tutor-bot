@@ -937,9 +937,13 @@ func TestRescheduleLessonHandler(t *testing.T) {
 		lesson.ID = 17
 		lesson.Version = 1
 		repository := &commandRescheduleRepositoryStub{lesson: lesson}
+		studentService := service.NewStudentService(startStudentRepositoryStub{
+			student: domain.Student{ID: 42, TelegramID: 4242, Name: "Alex", IsActive: true},
+		})
 		bot.RescheduleLessonHandler(
 			context.Background(),
 			service.NewLessonRescheduleService(repository),
+			studentService,
 			config.Config{TimeZone: time.UTC},
 			commandHandlerAdminID,
 		)
@@ -958,8 +962,16 @@ func TestRescheduleLessonHandler(t *testing.T) {
 		if !repository.updated.DateTime.Equal(time.Date(2027, time.March, 11, 14, 30, 0, 0, time.UTC)) {
 			t.Fatalf("new lesson date = %v", repository.updated.DateTime)
 		}
-		if message := sentText(t, calls()[0]); !strings.Contains(message, "rescheduled successfully") {
-			t.Fatalf("response = %q", message)
+		got := calls()
+		if len(got) != 2 {
+			t.Fatalf("Telegram API calls = %d, want student notification and tutor response", len(got))
+		}
+		if message := sentText(t, got[0]); !strings.Contains(message, "rescheduled by your tutor") ||
+			!strings.Contains(message, "11-03-2027 14:30") {
+			t.Fatalf("student notification = %q", message)
+		}
+		if message := sentText(t, got[1]); !strings.Contains(message, "rescheduled successfully") {
+			t.Fatalf("tutor response = %q", message)
 		}
 	})
 
@@ -969,6 +981,7 @@ func TestRescheduleLessonHandler(t *testing.T) {
 		bot.RescheduleLessonHandler(
 			context.Background(),
 			service.NewLessonRescheduleService(repository),
+			nil,
 			config.Config{TimeZone: time.UTC},
 			commandHandlerAdminID,
 		)
