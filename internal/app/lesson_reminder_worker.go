@@ -61,6 +61,9 @@ func processLessonReminders(
 			if _, sendErr := bot.Send(tele.ChatID(reminder.StudentTelegramID), studentMessage); sendErr != nil {
 				log.Printf("send lesson reminder to student %d for lesson %d: %v",
 					reminder.StudentTelegramID, reminder.LessonID, sendErr)
+				if retryErr := reminderService.MarkReminderFailed(ctx, reminder.LessonID, reminder.Type, domain.LessonReminderStudent, time.Now(), sendErr.Error()); retryErr != nil && ctx.Err() == nil {
+					log.Printf("record student lesson reminder failure for lesson %d: %v", reminder.LessonID, retryErr)
+				}
 			} else if markErr := reminderService.MarkReminderSent(
 				ctx,
 				reminder.LessonID,
@@ -78,6 +81,9 @@ func processLessonReminders(
 		if !reminder.TutorSent {
 			if _, sendErr := bot.Send(tele.ChatID(adminTelegramID), tutorMessage); sendErr != nil {
 				log.Printf("send lesson reminder to tutor for lesson %d: %v", reminder.LessonID, sendErr)
+				if retryErr := reminderService.MarkReminderFailed(ctx, reminder.LessonID, reminder.Type, domain.LessonReminderTutor, time.Now(), sendErr.Error()); retryErr != nil && ctx.Err() == nil {
+					log.Printf("record tutor lesson reminder failure for lesson %d: %v", reminder.LessonID, retryErr)
+				}
 			} else if markErr := reminderService.MarkReminderSent(
 				ctx,
 				reminder.LessonID,

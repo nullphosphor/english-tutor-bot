@@ -9,4 +9,5 @@ var (
 	ErrConflict          = errors.New("conflict")
 	ErrAlreadyExists     = errors.New("already exists")
 	ErrInviteUnavailable = errors.New("invite unavailable")
+	ErrRegistrationPending = errors.New("registration already pending")
 )

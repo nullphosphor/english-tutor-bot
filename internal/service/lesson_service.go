@@ -10,6 +10,7 @@ import (
 
 type LessonService struct {
 	lessonRepository LessonRepository
+	now              func() time.Time
 }
 
 func NewLessonService(
@@ -17,6 +18,7 @@ func NewLessonService(
 ) *LessonService {
 	return &LessonService{
 		lessonRepository: lessonRepository,
+		now:              time.Now,
 	}
 }
 
@@ -66,6 +68,9 @@ func (s *LessonService) CreateLesson(
 ) (domain.Lesson, error) {
 	if err := lesson.Validate(); err != nil {
 		return domain.Lesson{}, fmt.Errorf("validate lesson: %w", err)
+	}
+	if !lesson.DateTime.After(s.now()) {
+		return domain.Lesson{}, fmt.Errorf("lesson date must be in the future: %w", domain.ErrInvalidArgument)
 	}
 
 	createdLesson, err := s.lessonRepository.CreateLesson(ctx, lesson)

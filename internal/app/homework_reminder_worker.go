@@ -58,6 +58,9 @@ func processHomeworkReminders(
 			if _, sendErr := bot.Send(tele.ChatID(reminder.StudentTelegramID), studentMessage); sendErr != nil {
 				log.Printf("send homework reminder to student %d for homework %d: %v",
 					reminder.StudentTelegramID, reminder.HomeworkID, sendErr)
+				if retryErr := reminderService.MarkReminderFailed(ctx, reminder.HomeworkID, reminder.Type, domain.HomeworkReminderStudent, time.Now(), sendErr.Error()); retryErr != nil && ctx.Err() == nil {
+					log.Printf("record student homework reminder failure for homework %d: %v", reminder.HomeworkID, retryErr)
+				}
 			} else if markErr := reminderService.MarkReminderSent(
 				ctx,
 				reminder.HomeworkID,
@@ -75,6 +78,9 @@ func processHomeworkReminders(
 		if !reminder.TutorSent {
 			if _, sendErr := bot.Send(tele.ChatID(adminTelegramID), tutorMessage); sendErr != nil {
 				log.Printf("send homework reminder to tutor for homework %d: %v", reminder.HomeworkID, sendErr)
+				if retryErr := reminderService.MarkReminderFailed(ctx, reminder.HomeworkID, reminder.Type, domain.HomeworkReminderTutor, time.Now(), sendErr.Error()); retryErr != nil && ctx.Err() == nil {
+					log.Printf("record tutor homework reminder failure for homework %d: %v", reminder.HomeworkID, retryErr)
+				}
 			} else if markErr := reminderService.MarkReminderSent(
 				ctx,
 				reminder.HomeworkID,

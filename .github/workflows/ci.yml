@@ -42,11 +42,17 @@ jobs:
       - name: Run tests
         run: go test ./...
 
+      - name: Run race-enabled tests
+        run: go test -race ./...
+
       - name: Run go vet
         run: go vet ./...
 
       - name: Build
         run: go build ./...
+
+      - name: Build Docker image
+        run: docker build -f cmd/bot/Dockerfile -t english-tutor-bot:ci .
 
       - name: Validate operational Make targets
         run: |

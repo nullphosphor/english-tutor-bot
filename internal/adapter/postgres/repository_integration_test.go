@@ -38,6 +38,8 @@ func newIntegrationPool(t *testing.T) *postgres.Pool {
 
 	_, err = pool.Exec(ctx, `
 		DROP TABLE IF EXISTS
+			public.homework_reminder_retries,
+			public.lesson_reminder_retries,
 			public.homeworks,
 			public.student_invites,
 			public.lessons,
@@ -1367,5 +1369,72 @@ func TestLessonRepositoryOneHourReminderUsesConsistentWindowThreshold(t *testing
 		if item.LessonID == lesson.ID {
 			t.Fatal("one-hour reminder should not be returned after both recipients were notified")
 		}
+	}
+}
+
+
+func TestLessonReminderRetryBackoffStopsAfterRepeatedFailures(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	lessonRepo := postgres.NewLessonRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 47001, "Retry Student")
+	now := time.Date(2027, time.September, 10, 10, 0, 0, 0, time.UTC)
+	lesson := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(12*time.Hour))
+
+	// The tutor recipient is complete; the student's retry state controls the row.
+	if err := lessonRepo.MarkReminderSent(ctx, lesson.ID, domain.LessonReminder24Hours, domain.LessonReminderTutor, now); err != nil {
+		t.Fatalf("mark tutor reminder sent: %v", err)
+	}
+	if err := lessonRepo.MarkReminderFailed(ctx, lesson.ID, domain.LessonReminder24Hours, domain.LessonReminderStudent, now, "temporary Telegram error"); err != nil {
+		t.Fatalf("record first delivery failure: %v", err)
+	}
+
+	reminders, err := lessonRepo.GetDueReminders(ctx, now.Add(30*time.Second))
+	if err != nil {
+		t.Fatalf("query before retry time: %v", err)
+	}
+	if len(reminders) != 0 {
+		t.Fatalf("reminders before retry time = %+v, want none", reminders)
+	}
+
+	reminders, err = lessonRepo.GetDueReminders(ctx, now.Add(time.Minute))
+	if err != nil {
+		t.Fatalf("query at retry time: %v", err)
+	}
+	if len(reminders) != 1 || reminders[0].StudentSent || !reminders[0].TutorSent {
+		t.Fatalf("retry candidate = %+v, want student pending and tutor sent", reminders)
+	}
+
+	// Simulate each subsequent attempt occurring after the previous backoff.
+	failureOffsets := []time.Duration{
+		0,
+		time.Minute,
+		3 * time.Minute,
+		7 * time.Minute,
+		15 * time.Minute,
+		31 * time.Minute,
+		63 * time.Minute,
+		123 * time.Minute,
+	}
+	for i, offset := range failureOffsets {
+		if i == 0 {
+			continue // First attempt was recorded above.
+		}
+		failedAt := now.Add(offset)
+		if err := lessonRepo.MarkReminderFailed(
+			ctx, lesson.ID, domain.LessonReminder24Hours,
+			domain.LessonReminderStudent, failedAt, "repeated Telegram error",
+		); err != nil {
+			t.Fatalf("record failure %d: %v", i+1, err)
+		}
+	}
+
+	reminders, err = lessonRepo.GetDueReminders(ctx, now.Add(3*time.Hour))
+	if err != nil {
+		t.Fatalf("query after retry limit: %v", err)
+	}
+	if len(reminders) != 0 {
+		t.Fatalf("reminder after retry limit = %+v, want none", reminders)
 	}
 }

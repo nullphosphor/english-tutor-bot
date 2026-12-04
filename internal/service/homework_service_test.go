@@ -447,3 +447,29 @@ func TestHomeworkServiceReviewHomeworkWithFeedback(t *testing.T) {
 		t.Fatal("repository called for invalid review feedback")
 	}
 }
+
+ 
+func TestHomeworkServiceRejectsPastDeadlines(t *testing.T) {
+	now := time.Date(2027, time.January, 10, 12, 0, 0, 0, time.UTC)
+	repository := &homeworkRepositoryStub{}
+	homeworkService := NewHomeworkService(repository)
+	homeworkService.now = func() time.Time { return now }
+
+	homework := validHomeworkForService()
+	past := now.Add(-time.Minute)
+	homework.DueAt = &past
+	if _, err := homeworkService.CreateHomework(context.Background(), homework); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("CreateHomework() error = %v, want %v", err, domain.ErrInvalidArgument)
+	}
+	if repository.createCalls != 0 {
+		t.Fatal("repository called for an expired homework deadline")
+	}
+
+	homework.ID, homework.Version = 1, 1
+	if _, err := homeworkService.UpdateHomework(context.Background(), homework); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("UpdateHomework() error = %v, want %v", err, domain.ErrInvalidArgument)
+	}
+	if repository.updateCalls != 0 {
+		t.Fatal("repository called for an expired updated deadline")
+	}
+}

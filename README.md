@@ -271,7 +271,7 @@ in_progress
 completed
 ```
 
-A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Pending homework with a deadline also triggers reminders to the student and tutor near 24 hours and 1 hour before it is due. Changing a homework deadline resets its reminder delivery state. Delivery is tracked independently for each recipient; failed sends are retried on the worker's next one-minute poll.
+A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Pending homework with a deadline also triggers reminders to the student and tutor near 24 hours and 1 hour before it is due. Changing a homework deadline resets its reminder delivery state. Delivery is tracked independently for each recipient. Failed sends use persisted exponential backoff (starting at one minute, capped at one hour) and stop after eight attempts; the latest error is retained in the retry table for operational inspection.
 
 ## Student Registration Workflow
 
@@ -407,7 +407,7 @@ The test database name must end in `_test`. If `DATABASE_URL` is also set, the t
 
 **Important:** Integration tests drop and recreate the application's tables in the database specified by `TEST_DATABASE_URL`. Use a dedicated, disposable test database. Never point `TEST_DATABASE_URL` at a database containing data you need to keep. The destructive setup requires the explicit `ALLOW_DESTRUCTIVE_TEST_DATABASE=1` opt-in.
 
-GitHub Actions runs tests, `go vet`, and the build for pushes and pull requests. Its workflow provisions a separate PostgreSQL service for integration tests.
+GitHub Actions runs the test suite with and without the race detector, runs `go vet`, builds the application and Docker image, and validates operational Make targets for pushes and pull requests. Its workflow provisions a separate PostgreSQL service for integration tests.
 
 ## Deployment
 

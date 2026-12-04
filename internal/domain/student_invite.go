@@ -26,12 +26,12 @@ type StudentInvite struct {
 	CreatedAt           time.Time
 }
 
-func NewStudentInvite(studentName, tokenHash string, expitesAt time.Time) StudentInvite {
+func NewStudentInvite(studentName, tokenHash string, expiresAt time.Time) StudentInvite {
 	return StudentInvite{
 		TokenHash:   tokenHash,
 		StudentName: studentName,
 		Status:      StudentInviteStatusIssued,
-		ExpiresAt:   expitesAt,
+		ExpiresAt:   expiresAt,
 	}
 }
 

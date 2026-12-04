@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -114,7 +115,7 @@ func (r *HomeworkRepository) GetHomeworksByStudentID(
 	SELECT id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at, review_feedback
 	FROM public.homeworks
 	WHERE student_id=$1
-	ORDER BY created_at DESC;
+	ORDER BY created_at DESC, id DESC;
 	`
 
 	rows, err := r.pool.Query(
@@ -161,17 +162,36 @@ func (r *HomeworkRepository) UpdateHomework(
 	homework domain.Homework,
 ) (domain.Homework, error) {
 	query := `
-	UPDATE public.homeworks
-	SET title=$1,
-		description=$2,
-		due_at=$3,
-		version=version+1,
-		reminder_24h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_24h_student_sent_at END,
-		reminder_24h_tutor_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_24h_tutor_sent_at END,
-		reminder_1h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_student_sent_at END,
-		reminder_1h_tutor_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_tutor_sent_at END
-	WHERE id=$4 AND version=$5 AND status='pending'
-	RETURNING id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at, review_feedback;
+	WITH previous AS MATERIALIZED (
+		SELECT id, due_at
+		FROM public.homeworks
+		WHERE id=$4 AND version=$5 AND status='pending'
+	),
+	updated AS (
+		UPDATE public.homeworks AS h
+		SET title=$1,
+			description=$2,
+			due_at=$3,
+			version=h.version+1,
+			reminder_24h_student_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_24h_student_sent_at END,
+			reminder_24h_tutor_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_24h_tutor_sent_at END,
+			reminder_1h_student_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_1h_student_sent_at END,
+			reminder_1h_tutor_sent_at = CASE WHEN h.due_at IS DISTINCT FROM $3 THEN NULL ELSE h.reminder_1h_tutor_sent_at END
+		FROM previous p
+		WHERE h.id=p.id
+		RETURNING h.id, h.student_id, h.version, h.title, h.description,
+			h.submission_text, h.due_at, h.created_at, h.status,
+			h.submitted_at, h.reviewed_at, h.review_feedback
+	),
+	cleared AS (
+		DELETE FROM public.homework_reminder_retries r
+		USING previous p, updated u
+		WHERE r.homework_id=u.id AND p.due_at IS DISTINCT FROM u.due_at
+		RETURNING r.homework_id
+	)
+	SELECT id, student_id, version, title, description, submission_text,
+		due_at, created_at, status, submitted_at, reviewed_at, review_feedback
+	FROM updated;
 	`
 
 	row := r.pool.QueryRow(
@@ -343,30 +363,70 @@ func (r *HomeworkRepository) GetDueHomeworkReminders(
 				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes' THEN '1h'
 				ELSE '24h'
 			END AS reminder_type,
-			CASE
-				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
-					THEN h.reminder_1h_student_sent_at IS NOT NULL
-				ELSE h.reminder_24h_student_sent_at IS NOT NULL
-			END AS student_sent,
-			CASE
-				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
-					THEN h.reminder_1h_tutor_sent_at IS NOT NULL
-				ELSE h.reminder_24h_tutor_sent_at IS NOT NULL
-			END AS tutor_sent
+			(
+				CASE
+					WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN h.reminder_1h_student_sent_at IS NOT NULL
+					ELSE h.reminder_24h_student_sent_at IS NOT NULL
+				END
+				OR COALESCE(student_retry.stopped_at IS NOT NULL, FALSE)
+				OR COALESCE(student_retry.next_attempt_at > $1, FALSE)
+			) AS student_sent,
+			(
+				CASE
+					WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN h.reminder_1h_tutor_sent_at IS NOT NULL
+					ELSE h.reminder_24h_tutor_sent_at IS NOT NULL
+				END
+				OR COALESCE(tutor_retry.stopped_at IS NOT NULL, FALSE)
+				OR COALESCE(tutor_retry.next_attempt_at > $1, FALSE)
+			) AS tutor_sent
 		FROM public.homeworks h
 		JOIN public.students s ON s.id = h.student_id
+		LEFT JOIN public.homework_reminder_retries student_retry
+			ON student_retry.homework_id = h.id
+			AND student_retry.reminder_type = CASE
+				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes' THEN '1h'
+				ELSE '24h'
+			END
+			AND student_retry.recipient = 'student'
+		LEFT JOIN public.homework_reminder_retries tutor_retry
+			ON tutor_retry.homework_id = h.id
+			AND tutor_retry.reminder_type = CASE
+				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes' THEN '1h'
+				ELSE '24h'
+			END
+			AND tutor_retry.recipient = 'tutor'
 		WHERE s.is_active = TRUE
 			AND h.status = 'pending'
 			AND h.due_at > $1
 			AND (
-				((h.reminder_24h_student_sent_at IS NULL
-					OR h.reminder_24h_tutor_sent_at IS NULL)
-					AND h.due_at > $1::timestamptz + INTERVAL '65 minutes'
-					AND h.due_at <= $1::timestamptz + INTERVAL '24 hours')
+				(
+					h.due_at > $1::timestamptz + INTERVAL '65 minutes'
+					AND h.due_at <= $1::timestamptz + INTERVAL '24 hours'
+					AND (
+						(h.reminder_24h_student_sent_at IS NULL AND
+							(student_retry.homework_id IS NULL OR
+								(student_retry.stopped_at IS NULL AND student_retry.next_attempt_at <= $1)))
+						OR
+						(h.reminder_24h_tutor_sent_at IS NULL AND
+							(tutor_retry.homework_id IS NULL OR
+								(tutor_retry.stopped_at IS NULL AND tutor_retry.next_attempt_at <= $1)))
+					)
+				)
 				OR
-				((h.reminder_1h_student_sent_at IS NULL
-					OR h.reminder_1h_tutor_sent_at IS NULL)
-					AND h.due_at <= $1::timestamptz + INTERVAL '65 minutes')
+				(
+					h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
+					AND (
+						(h.reminder_1h_student_sent_at IS NULL AND
+							(student_retry.homework_id IS NULL OR
+								(student_retry.stopped_at IS NULL AND student_retry.next_attempt_at <= $1)))
+						OR
+						(h.reminder_1h_tutor_sent_at IS NULL AND
+							(tutor_retry.homework_id IS NULL OR
+								(tutor_retry.stopped_at IS NULL AND tutor_retry.next_attempt_at <= $1)))
+					)
+				)
 			)
 		ORDER BY h.due_at ASC, h.id ASC;
 	`
@@ -399,6 +459,55 @@ func (r *HomeworkRepository) GetDueHomeworkReminders(
 		return nil, fmt.Errorf("iterate due homework reminders: %w", err)
 	}
 	return reminders, nil
+}
+
+
+func (r *HomeworkRepository) MarkReminderFailed(
+	ctx context.Context,
+	homeworkID int64,
+	reminderType domain.HomeworkReminderType,
+	recipient domain.HomeworkReminderRecipient,
+	failedAt time.Time,
+	lastError string,
+) error {
+	if homeworkID <= 0 || failedAt.IsZero() || strings.TrimSpace(lastError) == "" {
+		return domain.ErrInvalidArgument
+	}
+	var query string
+	switch {
+	case reminderType == domain.HomeworkReminder24Hours && recipient == domain.HomeworkReminderStudent,
+		reminderType == domain.HomeworkReminder1Hour && recipient == domain.HomeworkReminderStudent,
+		reminderType == domain.HomeworkReminder24Hours && recipient == domain.HomeworkReminderTutor,
+		reminderType == domain.HomeworkReminder1Hour && recipient == domain.HomeworkReminderTutor:
+		query = `
+			INSERT INTO public.homework_reminder_retries (
+				homework_id, reminder_type, recipient, attempts,
+				next_attempt_at, last_error, updated_at
+			)
+			VALUES ($1, $2, $3, 1, $4::timestamptz + INTERVAL '1 minute', LEFT($5, 2000), $4)
+			ON CONFLICT (homework_id, reminder_type, recipient) DO UPDATE
+			SET attempts = homework_reminder_retries.attempts + 1,
+				next_attempt_at = CASE
+					WHEN homework_reminder_retries.attempts + 1 >= 8 THEN homework_reminder_retries.next_attempt_at
+					ELSE $4::timestamptz + make_interval(secs => LEAST(
+						3600.0,
+						60.0 * POWER(2.0, homework_reminder_retries.attempts::double precision)
+					))
+				END,
+				stopped_at = CASE
+					WHEN homework_reminder_retries.attempts + 1 >= 8 THEN $4
+					ELSE NULL
+				END,
+				last_error = LEFT(EXCLUDED.last_error, 2000),
+				updated_at = $4;
+		`
+	default:
+		return domain.ErrInvalidArgument
+	}
+	if _, err := r.pool.Exec(ctx, query, homeworkID, reminderType, recipient, failedAt, lastError); err != nil {
+		return fmt.Errorf("record homework reminder failure: %w", err)
+	}
+	return nil
 }
 
 func (r *HomeworkRepository) MarkHomeworkReminderSent(
@@ -445,5 +554,42 @@ func (r *HomeworkRepository) MarkHomeworkReminderSent(
 	if tag.RowsAffected() == 0 {
 		return domain.ErrConflict
 	}
+	if _, err := r.pool.Exec(ctx, `
+		DELETE FROM public.homework_reminder_retries
+		WHERE homework_id = $1 AND reminder_type = $2 AND recipient = $3;
+	`, homeworkID, reminderType, recipient); err != nil {
+		return fmt.Errorf("clear homework reminder retry state: %w", err)
+	}
 	return nil
+}
+
+
+// GetTutorHomeworkStats aggregates homework counters in PostgreSQL instead of
+// issuing one query per active student.
+func (r *HomeworkRepository) GetTutorHomeworkStats(
+	ctx context.Context,
+	now time.Time,
+) (domain.HomeworkStats, error) {
+	const query = `
+		SELECT
+			COUNT(*) FILTER (WHERE h.status = 'pending'),
+			COUNT(*) FILTER (WHERE h.status = 'submitted'),
+			COUNT(*) FILTER (WHERE h.status = 'reviewed'),
+			COUNT(*) FILTER (
+				WHERE h.status = 'pending' AND h.due_at IS NOT NULL AND h.due_at < $1
+			)
+		FROM public.homeworks h
+		JOIN public.students s ON s.id = h.student_id
+		WHERE s.is_active = TRUE;
+	`
+	var stats domain.HomeworkStats
+	if err := r.pool.QueryRow(ctx, query, now).Scan(
+		&stats.Pending,
+		&stats.Submitted,
+		&stats.Reviewed,
+		&stats.Overdue,
+	); err != nil {
+		return domain.HomeworkStats{}, fmt.Errorf("query tutor homework statistics: %w", err)
+	}
+	return stats, nil
 }

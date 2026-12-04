@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -366,30 +367,70 @@ func (r *LessonRepository) GetDueReminders(
 				WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes' THEN '1h'
 				ELSE '24h'
 			END AS reminder_type,
-			CASE
-				WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
-					THEN l.reminder_1h_student_sent_at IS NOT NULL
-				ELSE l.reminder_24h_student_sent_at IS NOT NULL
-			END AS student_sent,
-			CASE
-				WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
-					THEN l.reminder_1h_tutor_sent_at IS NOT NULL
-				ELSE l.reminder_24h_tutor_sent_at IS NOT NULL
-			END AS tutor_sent
+			(
+				CASE
+					WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN l.reminder_1h_student_sent_at IS NOT NULL
+					ELSE l.reminder_24h_student_sent_at IS NOT NULL
+				END
+				OR COALESCE(student_retry.stopped_at IS NOT NULL, FALSE)
+				OR COALESCE(student_retry.next_attempt_at > $1, FALSE)
+			) AS student_sent,
+			(
+				CASE
+					WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
+						THEN l.reminder_1h_tutor_sent_at IS NOT NULL
+					ELSE l.reminder_24h_tutor_sent_at IS NOT NULL
+				END
+				OR COALESCE(tutor_retry.stopped_at IS NOT NULL, FALSE)
+				OR COALESCE(tutor_retry.next_attempt_at > $1, FALSE)
+			) AS tutor_sent
 		FROM public.lessons l
 		JOIN public.students s ON s.id = l.student_id
+		LEFT JOIN public.lesson_reminder_retries student_retry
+			ON student_retry.lesson_id = l.id
+			AND student_retry.reminder_type = CASE
+				WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes' THEN '1h'
+				ELSE '24h'
+			END
+			AND student_retry.recipient = 'student'
+		LEFT JOIN public.lesson_reminder_retries tutor_retry
+			ON tutor_retry.lesson_id = l.id
+			AND tutor_retry.reminder_type = CASE
+				WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes' THEN '1h'
+				ELSE '24h'
+			END
+			AND tutor_retry.recipient = 'tutor'
 		WHERE s.is_active = TRUE
 			AND l.status = 'scheduled'
 			AND (
-				(l.reminder_24h_student_sent_at IS NULL
-					OR l.reminder_24h_tutor_sent_at IS NULL)
-					AND l.date_time > $1::timestamptz + INTERVAL '65 minutes'
+				(
+					l.date_time > $1::timestamptz + INTERVAL '65 minutes'
 					AND l.date_time <= $1::timestamptz + INTERVAL '24 hours'
+					AND (
+						(l.reminder_24h_student_sent_at IS NULL AND
+							(student_retry.lesson_id IS NULL OR
+								(student_retry.stopped_at IS NULL AND student_retry.next_attempt_at <= $1)))
+						OR
+						(l.reminder_24h_tutor_sent_at IS NULL AND
+							(tutor_retry.lesson_id IS NULL OR
+								(tutor_retry.stopped_at IS NULL AND tutor_retry.next_attempt_at <= $1)))
+					)
+				)
 				OR
-				((l.reminder_1h_student_sent_at IS NULL
-					OR l.reminder_1h_tutor_sent_at IS NULL)
-					AND l.date_time > $1::timestamptz
-					AND l.date_time <= $1::timestamptz + INTERVAL '65 minutes')
+				(
+					l.date_time > $1::timestamptz
+					AND l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
+					AND (
+						(l.reminder_1h_student_sent_at IS NULL AND
+							(student_retry.lesson_id IS NULL OR
+								(student_retry.stopped_at IS NULL AND student_retry.next_attempt_at <= $1)))
+						OR
+						(l.reminder_1h_tutor_sent_at IS NULL AND
+							(tutor_retry.lesson_id IS NULL OR
+								(tutor_retry.stopped_at IS NULL AND tutor_retry.next_attempt_at <= $1)))
+					)
+				)
 			)
 		ORDER BY l.date_time ASC, l.id ASC;
 	`
@@ -423,6 +464,55 @@ func (r *LessonRepository) GetDueReminders(
 		return nil, fmt.Errorf("iterate due lesson reminders: %w", err)
 	}
 	return reminders, nil
+}
+
+
+func (r *LessonRepository) MarkReminderFailed(
+	ctx context.Context,
+	lessonID int64,
+	reminderType domain.LessonReminderType,
+	recipient domain.LessonReminderRecipient,
+	failedAt time.Time,
+	lastError string,
+) error {
+	if lessonID <= 0 || failedAt.IsZero() || strings.TrimSpace(lastError) == "" {
+		return domain.ErrInvalidArgument
+	}
+	var query string
+	switch {
+	case reminderType == domain.LessonReminder24Hours && recipient == domain.LessonReminderStudent,
+		reminderType == domain.LessonReminder1Hour && recipient == domain.LessonReminderStudent,
+		reminderType == domain.LessonReminder24Hours && recipient == domain.LessonReminderTutor,
+		reminderType == domain.LessonReminder1Hour && recipient == domain.LessonReminderTutor:
+		query = `
+			INSERT INTO public.lesson_reminder_retries (
+				lesson_id, reminder_type, recipient, attempts,
+				next_attempt_at, last_error, updated_at
+			)
+			VALUES ($1, $2, $3, 1, $4::timestamptz + INTERVAL '1 minute', LEFT($5, 2000), $4)
+			ON CONFLICT (lesson_id, reminder_type, recipient) DO UPDATE
+			SET attempts = lesson_reminder_retries.attempts + 1,
+				next_attempt_at = CASE
+					WHEN lesson_reminder_retries.attempts + 1 >= 8 THEN lesson_reminder_retries.next_attempt_at
+					ELSE $4::timestamptz + make_interval(secs => LEAST(
+						3600.0,
+						60.0 * POWER(2.0, lesson_reminder_retries.attempts::double precision)
+					))
+				END,
+				stopped_at = CASE
+					WHEN lesson_reminder_retries.attempts + 1 >= 8 THEN $4
+					ELSE NULL
+				END,
+				last_error = LEFT(EXCLUDED.last_error, 2000),
+				updated_at = $4;
+		`
+	default:
+		return domain.ErrInvalidArgument
+	}
+	if _, err := r.pool.Exec(ctx, query, lessonID, reminderType, recipient, failedAt, lastError); err != nil {
+		return fmt.Errorf("record lesson reminder failure: %w", err)
+	}
+	return nil
 }
 
 func (r *LessonRepository) MarkReminderSent(
@@ -469,6 +559,12 @@ func (r *LessonRepository) MarkReminderSent(
 	if tag.RowsAffected() == 0 {
 		return domain.ErrConflict
 	}
+	if _, err := r.pool.Exec(ctx, `
+		DELETE FROM public.lesson_reminder_retries
+		WHERE lesson_id = $1 AND reminder_type = $2 AND recipient = $3;
+	`, lessonID, reminderType, recipient); err != nil {
+		return fmt.Errorf("clear lesson reminder retry state: %w", err)
+	}
 	return nil
 }
 
@@ -477,6 +573,7 @@ func (r *LessonRepository) RescheduleLesson(
 	lesson domain.Lesson,
 ) (domain.Lesson, error) {
 	query := `
+	WITH updated AS (
 		UPDATE public.lessons
 		SET date_time = $1,
 			version = version + 1,
@@ -486,7 +583,17 @@ func (r *LessonRepository) RescheduleLesson(
 			reminder_1h_tutor_sent_at = NULL
 		WHERE id = $2 AND version = $3 AND status = 'scheduled'
 		RETURNING id, student_id, date_time, started_at, finished_at,
-			meeting_app, meeting_url, status, created_at, version;
+			meeting_app, meeting_url, status, created_at, version
+	),
+	cleared AS (
+		DELETE FROM public.lesson_reminder_retries r
+		USING updated u
+		WHERE r.lesson_id = u.id
+		RETURNING r.lesson_id
+	)
+	SELECT id, student_id, date_time, started_at, finished_at,
+		meeting_app, meeting_url, status, created_at, version
+	FROM updated;
 	`
 
 	var updated domain.Lesson

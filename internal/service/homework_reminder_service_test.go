@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,8 +14,12 @@ type homeworkReminderRepositoryStub struct {
 	reminders []domain.HomeworkReminder
 	getErr error
 	markErr error
+	failErr error
 	getCalls int
 	markCalls int
+	failCalls int
+	lastError string
+	failedAt time.Time
 	homeworkID int64
 	kind domain.HomeworkReminderType
 	recipient domain.HomeworkReminderRecipient
@@ -98,5 +103,66 @@ func TestHomeworkReminderServiceMarkReminderSent(t *testing.T) {
 		if err := reminderService.MarkReminderSent(context.Background(), test.homeworkID, test.kind, test.recipient, test.sentAt); !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("MarkReminderSent(%d, %q) error = %v, want %v", test.homeworkID, test.kind, err, domain.ErrInvalidArgument)
 		}
+	}
+}
+
+ 
+func (s *homeworkReminderRepositoryStub) MarkReminderFailed(
+	_ context.Context,
+	homeworkID int64,
+	kind domain.HomeworkReminderType,
+	recipient domain.HomeworkReminderRecipient,
+	failedAt time.Time,
+	lastError string,
+) error {
+	s.failCalls++
+	s.homeworkID, s.kind, s.recipient, s.failedAt, s.lastError =
+		homeworkID, kind, recipient, failedAt, lastError
+	return s.failErr
+}
+
+func TestHomeworkReminderServiceMarkReminderFailed(t *testing.T) {
+	now := time.Now()
+	repository := &homeworkReminderRepositoryStub{}
+	reminderService := NewHomeworkReminderService(repository)
+	if err := reminderService.MarkReminderFailed(
+		context.Background(), 7, domain.HomeworkReminder1Hour,
+		domain.HomeworkReminderStudent, now, "temporary failure",
+	); err != nil {
+		t.Fatalf("MarkReminderFailed() error = %v", err)
+	}
+	if repository.failCalls != 1 || repository.homeworkID != 7 ||
+		repository.kind != domain.HomeworkReminder1Hour ||
+		repository.recipient != domain.HomeworkReminderStudent ||
+		!repository.failedAt.Equal(now) || repository.lastError != "temporary failure" {
+		t.Fatalf("unexpected failure repository call: %+v", repository)
+	}
+	for _, test := range []struct {
+		id int64
+		kind domain.HomeworkReminderType
+		at time.Time
+		message string
+	}{
+		{0, domain.HomeworkReminder1Hour, now, "error"},
+		{7, "unknown", now, "error"},
+		{7, domain.HomeworkReminder1Hour, time.Time{}, "error"},
+		{7, domain.HomeworkReminder1Hour, now, " "},
+	} {
+		if err := reminderService.MarkReminderFailed(
+			context.Background(), test.id, test.kind,
+			domain.HomeworkReminderStudent, test.at, test.message,
+		); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("MarkReminderFailed() error = %v, want %v", err, domain.ErrInvalidArgument)
+		}
+	}
+	longError := strings.Repeat("x", 2001)
+	if err := reminderService.MarkReminderFailed(
+		context.Background(), 7, domain.HomeworkReminder1Hour,
+		domain.HomeworkReminderStudent, now, longError,
+	); err != nil {
+		t.Fatalf("MarkReminderFailed() with a long error = %v", err)
+	}
+	if got := len([]rune(repository.lastError)); got != 2000 {
+		t.Fatalf("stored error length = %d, want 2000", got)
 	}
 }

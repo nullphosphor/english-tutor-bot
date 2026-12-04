@@ -4,12 +4,14 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
 )
 
 type HomeworkService struct {
 	homeworkRepository HomeworkRepository
+	now                func() time.Time
 }
 
 func NewHomeworkService(
@@ -17,6 +19,7 @@ func NewHomeworkService(
 ) *HomeworkService {
 	return &HomeworkService{
 		homeworkRepository: homeworkRepository,
+		now:                time.Now,
 	}
 }
 
@@ -78,6 +81,9 @@ func (w *HomeworkService) CreateHomework(
 ) (domain.Homework, error) {
 	if err := homework.Validate(); err != nil {
 		return domain.Homework{}, fmt.Errorf("validate homework: %w", err)
+	}
+	if err := w.validateDueAt(homework.DueAt); err != nil {
+		return domain.Homework{}, fmt.Errorf("validate homework deadline: %w", err)
 	}
 
 	homework, err := w.homeworkRepository.CreateHomework(
@@ -215,6 +221,9 @@ func (w *HomeworkService) UpdateHomework(
 	if err := homework.Validate(); err != nil {
 		return domain.Homework{}, fmt.Errorf("validate homework: %w", err)
 	}
+	if err := w.validateDueAt(homework.DueAt); err != nil {
+		return domain.Homework{}, fmt.Errorf("validate homework deadline: %w", err)
+	}
 
 	homework, err := w.homeworkRepository.UpdateHomework(
 		ctx,
@@ -249,4 +258,34 @@ func (w *HomeworkService) DeleteHomework(
 	}
 
 	return nil
+}
+
+
+// validateDueAt keeps deadline rules in the service layer so every entry point,
+// not only Telegram dialogs, enforces the same business rule.
+func (w *HomeworkService) validateDueAt(dueAt *time.Time) error {
+	if dueAt != nil && !dueAt.After(w.now()) {
+		return domain.ErrInvalidArgument
+	}
+	return nil
+}
+
+type homeworkStatsRepository interface {
+	GetTutorHomeworkStats(ctx context.Context, now time.Time) (domain.HomeworkStats, error)
+}
+
+// GetTutorStats returns aggregate homework counters for active students.
+func (w *HomeworkService) GetTutorStats(ctx context.Context, now time.Time) (domain.HomeworkStats, error) {
+	if now.IsZero() {
+		return domain.HomeworkStats{}, domain.ErrInvalidArgument
+	}
+	repository, ok := w.homeworkRepository.(homeworkStatsRepository)
+	if !ok {
+		return domain.HomeworkStats{}, fmt.Errorf("homework repository does not support tutor statistics")
+	}
+	stats, err := repository.GetTutorHomeworkStats(ctx, now)
+	if err != nil {
+		return domain.HomeworkStats{}, fmt.Errorf("get tutor homework statistics: %w", err)
+	}
+	return stats, nil
 }
