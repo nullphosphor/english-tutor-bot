@@ -238,3 +238,21 @@ func buildAdminHomeworkEditMenu(
 	)
 	return message, menu
 }
+
+func buildHomeworkSubmissionMessage(homework domain.Homework) (string, *tele.ReplyMarkup) {
+	answer := homework.SubmissionText
+	if answer == "" {
+		answer = "No written answer was provided. The student marked this assignment as completed."
+	}
+	menu := &tele.ReplyMarkup{}
+	menu.Inline(menu.Row(menu.Data(
+		"Back to student's homework",
+		"student_homework",
+		strconv.FormatInt(homework.StudentID, 10),
+	)))
+	return fmt.Sprintf(
+		"Student's answer\n\nHomework: %s\n\n%s",
+		homework.Title,
+		answer,
+	), menu
+}
