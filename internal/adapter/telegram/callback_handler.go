@@ -965,7 +965,6 @@ func (b *Bot) CallbackHandler(
 			case "cancel_no":
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "student_invite_approve":
-				menu := &tele.ReplyMarkup{}
 				idInvite, err := strconv.ParseInt(callbackPayload, 10, 64)
 				if err != nil {
 					return c.Send("Invalid invite ID. Please enter a valid numeric ID.")
@@ -999,15 +998,19 @@ func (b *Bot) CallbackHandler(
 				response := fmt.Sprintf(
 					"The student has been successfully registered\n\n"+
 						"Telegram ID: %d\n"+
-						"Student name:  %s\n"+
+						"Student name: %s\n"+
 						"Active: %t\n",
 					student.TelegramID,
 					student.Name,
 					student.IsActive,
 				)
-				return c.Edit(response, menu)
+				pending, err := studentInviteService.GetPendingInvites(ctx)
+				if err != nil {
+					return fmt.Errorf("refresh pending registration requests: %w", err)
+				}
+				listMessage, menu := buildPendingInvitesMessage(pending, cfg)
+				return c.Edit(response+"\n"+listMessage, menu)
 			case "student_invite_reject":
-				menu := &tele.ReplyMarkup{}
 				idInvite, err := strconv.ParseInt(callbackPayload, 10, 64)
 				if err != nil {
 					return c.Send("Invalid invite ID. Please enter a valid numeric ID.")
@@ -1045,8 +1048,12 @@ func (b *Bot) CallbackHandler(
 					invite.ID,
 					invite.StudentName,
 				)
-
-				return c.Edit(response, menu)
+				pending, err := studentInviteService.GetPendingInvites(ctx)
+				if err != nil {
+					return fmt.Errorf("refresh pending registration requests: %w", err)
+				}
+				listMessage, menu := buildPendingInvitesMessage(pending, cfg)
+				return c.Edit(response+"\n"+listMessage, menu)
 			case "students_list":
 				students, err := studentService.GetStudents(ctx, true)
 				if err != nil {
