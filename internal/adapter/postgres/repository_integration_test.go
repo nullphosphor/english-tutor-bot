@@ -1215,6 +1215,29 @@ func TestHomeworkRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T
 		t.Fatalf("GetDueHomeworkReminders() after all deliveries = %+v, want none", reminders)
 	}
 
+	// Changing a deadline clears prior reminder markers so the new due time is tracked.
+	newDue := now.Add(48 * time.Hour)
+	homework24.DueAt = &newDue
+	updatedHomework, err := homeworkRepo.UpdateHomework(ctx, homework24)
+	if err != nil {
+		t.Fatalf("update homework deadline: %v", err)
+	}
+	newReminderNow := now.Add(24 * time.Hour)
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, newReminderNow)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after deadline change error = %v", err)
+	}
+	var reset *domain.HomeworkReminder
+	for i := range reminders {
+		if reminders[i].HomeworkID == homework24.ID {
+			reset = &reminders[i]
+			break
+		}
+	}
+	if reset == nil || reset.StudentSent || reset.TutorSent || updatedHomework.Version != homework24.Version+1 {
+		t.Fatalf("deadline change did not reset recipient reminders: reminder=%+v updated=%+v", reset, updatedHomework)
+	}
+
 	// A bot restart during a reminder window should not permanently lose a notification.
 	late24 := now.Add(20 * time.Hour)
 	late1 := now.Add(4 * time.Hour)
