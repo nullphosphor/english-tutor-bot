@@ -446,3 +446,21 @@ func TestBuildHomeworkSubmissionMessage(t *testing.T) {
 		t.Errorf("empty answer message = %q", message)
 	}
 }
+
+
+func TestBuildHomeworkFeedbackMessage(t *testing.T) {
+	homework := domain.Homework{
+		ID: 19,
+		Title: "Unit 7",
+		ReviewFeedback: "Good answer. Pay attention to irregular verbs.",
+	}
+	message, menu := buildHomeworkFeedbackMessage(homework)
+	for _, want := range []string{"Tutor feedback for: Unit 7", homework.ReviewFeedback} {
+		if !strings.Contains(message, want) {
+			t.Errorf("feedback message = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("feedback message menu is nil")
+	}
+}
