@@ -1188,7 +1188,22 @@ func (b *Bot) CallbackHandler(
 					soonLessons,
 					cfg,
 				)
-
+				return c.Edit(message, menu)
+			case "student_lessons_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen your lessons.")
+				}
+				now := time.Now().In(cfg.TimeZone)
+				countLessons, err := lessonService.CountStudentLessons(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("count student lessons: %w", err)
+				}
+				soonLessons, err := lessonService.GetUpcomingStudentLessons(ctx, student.ID, now)
+				if err != nil {
+					return fmt.Errorf("get upcoming student lessons: %w", err)
+				}
+				message, menu := buildStudentLessonsMessageAtPage(countLessons, soonLessons, cfg, page)
 				return c.Edit(message, menu)
 			case "homework_submit":
 				return b.handleHomeworkSubmission(
