@@ -68,7 +68,7 @@ func (s *homeworkAnswerRepositoryStub) DeleteHomework(context.Context, int64, in
 	return domain.ErrConflict
 }
 
-func TestSubmitHomeworkAnswerHandler(t *testing.T) {
+func TestSubmitHomeworkAnswerHandlerLifecycleAndValidation(t *testing.T) {
 	t.Run("submits written answer and notifies tutor", func(t *testing.T) {
 		bot, calls := newTelegramTestBot(t)
 		repository := &homeworkAnswerRepositoryStub{
