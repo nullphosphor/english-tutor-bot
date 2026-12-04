@@ -196,7 +196,7 @@ func (b *Bot) editTodayLessons(
 ) error {
 	return b.editLessonScheduleAtPage(
 		ctx, c, lessonService, cfg, 0,
-		today_lessons_page_marker,
+		todayLessonsPageCallback,
 		"There are your lessons today:",
 		"Enjoy your day off! :) You don't have any lessons today",
 		todayPeriod,
@@ -219,7 +219,7 @@ func (b *Bot) editWeekLessons(
 	)
 }
 
-const today_lessons_page_marker = "today_lessons_page"
+const todayLessonsPageCallback = "today_lessons_page"
 
 func (b *Bot) editTodayLessonsAtPage(
 	ctx context.Context,
@@ -230,7 +230,7 @@ func (b *Bot) editTodayLessonsAtPage(
 ) error {
 	return b.editLessonScheduleAtPage(
 		ctx, c, lessonService, cfg, page,
-		today_lessons_page_marker,
+		todayLessonsPageCallback,
 		"There are your lessons today:",
 		"Enjoy your day off! :) You don't have any lessons today",
 		todayPeriod,
