@@ -46,13 +46,18 @@ func homeworkDeadlineLabel(cfg config.Config, value *time.Time) string {
 
 func buildHomeworkDetails(cfg config.Config, hw domain.Homework) string {
 	var builder strings.Builder
+	status := homeworkStatusLabel(hw.Status)
+	if (hw.Status == "" || hw.Status == domain.HomeworkStatusPending) &&
+		hw.DueAt != nil && hw.DueAt.Before(time.Now()) {
+		status = "Overdue — not completed"
+	}
 	fmt.Fprintf(&builder,
 		"Homework ID: %d\nTitle: %s\nDescription: %s\nDeadline: %s\nStatus: %s",
 		hw.ID,
 		hw.Title,
 		hw.Description,
 		homeworkDeadlineLabel(cfg, hw.DueAt),
-		homeworkStatusLabel(hw.Status),
+		status,
 	)
 	if submitted := homeworkTimestampLabel(cfg, hw.SubmittedAt); submitted != "" {
 		fmt.Fprintf(&builder, "\nSubmitted: %s", submitted)
