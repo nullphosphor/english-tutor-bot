@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -338,5 +339,51 @@ func TestHomeworkServiceSubmitAndReviewLifecycle(t *testing.T) {
 	}
 	if _, err := svc.ReviewHomework(ctx, 7, 2); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("repeated ReviewHomework() error = %v, want %v", err, domain.ErrConflict)
+	}
+}
+
+func TestHomeworkServiceSubmitHomeworkWithText(t *testing.T) {
+	repository := &homeworkRepositoryStub{
+		homework: domain.Homework{
+			ID: 7, StudentID: 42, Version: 1, Status: domain.HomeworkStatusPending,
+		},
+	}
+	homeworkService := NewHomeworkService(repository)
+
+	submitted, err := homeworkService.SubmitHomeworkWithText(
+		context.Background(), 7, 42, 1, "  My completed answer  ",
+	)
+	if err != nil {
+		t.Fatalf("SubmitHomeworkWithText() error = %v", err)
+	}
+	if submitted.SubmissionText != "My completed answer" {
+		t.Fatalf("SubmissionText = %q, want trimmed answer", submitted.SubmissionText)
+	}
+	if repository.homework.SubmissionText != "My completed answer" {
+		t.Fatalf("stored SubmissionText = %q", repository.homework.SubmissionText)
+	}
+
+	for _, test := range []struct {
+		homeworkID int64
+		studentID int64
+		version int64
+		answer string
+	}{
+		{0, 42, 1, "answer"},
+		{7, 0, 1, "answer"},
+		{7, 42, 0, "answer"},
+		{7, 42, 1, "   "},
+		{7, 42, 1, strings.Repeat("x", 3501)},
+	} {
+		before := repository.submitCalls
+		if _, err := homeworkService.SubmitHomeworkWithText(
+			context.Background(), test.homeworkID, test.studentID, test.version, test.answer,
+		); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("SubmitHomeworkWithText(%d, %d, %d) error = %v, want %v",
+				test.homeworkID, test.studentID, test.version, err, domain.ErrInvalidArgument)
+		}
+		if repository.submitCalls != before {
+			t.Error("repository called for invalid written submission")
+		}
 	}
 }
