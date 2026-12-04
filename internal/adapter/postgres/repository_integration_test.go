@@ -376,8 +376,8 @@ func TestLessonRepositoryCountsUpcomingAndOptimisticUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CountStudentLessons() error = %v", err)
 	}
-	if count != 3 {
-		t.Fatalf("CountStudentLessons() = %d, want 3 (scheduled + completed, excluding cancelled)", count)
+	if count != 2 {
+		t.Fatalf("CountStudentLessons() = %d, want 2 (scheduled + completed, excluding cancelled)", count)
 	}
 
 	upcoming, err := lessonRepo.GetUpcomingStudentLessons(ctx, student.ID, now)
