@@ -16,18 +16,19 @@ func runHomeworkReminderWorker(
 	ctx context.Context,
 	reminderService *service.HomeworkReminderService,
 	bot *telegram.Bot,
+	adminTelegramID int64,
 	location *time.Location,
 ) {
 	ticker := time.NewTicker(lessonReminderPollInterval)
 	defer ticker.Stop()
 
-	processHomeworkReminders(ctx, reminderService, bot, location)
+	processHomeworkReminders(ctx, reminderService, bot, adminTelegramID, location)
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			processHomeworkReminders(ctx, reminderService, bot, location)
+			processHomeworkReminders(ctx, reminderService, bot, adminTelegramID, location)
 		}
 	}
 }
@@ -36,6 +37,7 @@ func processHomeworkReminders(
 	ctx context.Context,
 	reminderService *service.HomeworkReminderService,
 	bot *telegram.Bot,
+	adminTelegramID int64,
 	location *time.Location,
 ) {
 	reminders, err := reminderService.GetDueReminders(ctx, time.Now())
@@ -50,33 +52,63 @@ func processHomeworkReminders(
 		if ctx.Err() != nil {
 			return
 		}
-		if reminder.StudentSent {
-			continue
+
+		studentMessage, tutorMessage := homeworkReminderMessages(reminder, location)
+		if !reminder.StudentSent {
+			if _, sendErr := bot.Send(tele.ChatID(reminder.StudentTelegramID), studentMessage); sendErr != nil {
+				log.Printf("send homework reminder to student %d for homework %d: %v",
+					reminder.StudentTelegramID, reminder.HomeworkID, sendErr)
+			} else if markErr := reminderService.MarkReminderSent(
+				ctx,
+				reminder.HomeworkID,
+				reminder.Type,
+				domain.HomeworkReminderStudent,
+				time.Now(),
+			); markErr != nil && ctx.Err() == nil {
+				log.Printf("mark student homework reminder sent for homework %d: %v", reminder.HomeworkID, markErr)
+			}
 		}
 
-		message := homeworkReminderMessage(reminder, location)
-		if _, sendErr := bot.Send(tele.ChatID(reminder.StudentTelegramID), message); sendErr != nil {
-			log.Printf("send homework reminder to student %d for homework %d: %v",
-				reminder.StudentTelegramID, reminder.HomeworkID, sendErr)
-			continue
+		if ctx.Err() != nil {
+			return
 		}
-		if err := reminderService.MarkReminderSent(
-			ctx, reminder.HomeworkID, reminder.Type, time.Now(),
-		); err != nil && ctx.Err() == nil {
-			log.Printf("mark homework reminder sent for homework %d: %v", reminder.HomeworkID, err)
+		if !reminder.TutorSent {
+			if _, sendErr := bot.Send(tele.ChatID(adminTelegramID), tutorMessage); sendErr != nil {
+				log.Printf("send homework reminder to tutor for homework %d: %v", reminder.HomeworkID, sendErr)
+			} else if markErr := reminderService.MarkReminderSent(
+				ctx,
+				reminder.HomeworkID,
+				reminder.Type,
+				domain.HomeworkReminderTutor,
+				time.Now(),
+			); markErr != nil && ctx.Err() == nil {
+				log.Printf("mark tutor homework reminder sent for homework %d: %v", reminder.HomeworkID, markErr)
+			}
 		}
 	}
 }
 
-func homeworkReminderMessage(reminder domain.HomeworkReminder, location *time.Location) string {
+func homeworkReminderMessages(
+	reminder domain.HomeworkReminder,
+	location *time.Location,
+) (studentMessage, tutorMessage string) {
 	when := "in about 24 hours"
 	if reminder.Type == domain.HomeworkReminder1Hour {
 		when = "in about 1 hour"
 	}
-	return fmt.Sprintf(
+	dueAt := reminder.DueAt.In(location).Format("02-01-2006 15:04")
+	studentMessage = fmt.Sprintf(
 		"Homework deadline reminder: \"%s\" is due %s.\n\nDeadline: %s",
 		reminder.Title,
 		when,
-		reminder.DueAt.In(location).Format("02-01-2006 15:04"),
+		dueAt,
 	)
+	tutorMessage = fmt.Sprintf(
+		"Homework deadline reminder: %s must submit \"%s\" %s.\n\nDeadline: %s",
+		reminder.StudentName,
+		reminder.Title,
+		when,
+		dueAt,
+	)
+	return studentMessage, tutorMessage
 }
