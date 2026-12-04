@@ -22,7 +22,10 @@ func Run() error {
 	defer shutdownCancel()
 
 	var wg sync.WaitGroup
-	cfg := config.LoadConfigMust()
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
 
 	log.Println("initializing pool")
 	pool, err := postgres.NewPool(
