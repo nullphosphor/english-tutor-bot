@@ -325,9 +325,17 @@ go build ./...
 
 PostgreSQL repository integration tests use the `TEST_DATABASE_URL` environment variable.
 
-When it is not configured, those integration tests are skipped.
+When `TEST_DATABASE_URL` is not configured, PostgreSQL integration tests are skipped. To run them locally, explicitly opt in to destructive test database setup:
 
-**Important:** Integration tests drop and recreate this application's database tables. Always use a dedicated test database. Never point `TEST_DATABASE_URL` at a database containing data you need to keep.
+```bash
+TEST_DATABASE_URL="postgres://postgres:postgres@localhost:5432/english_tutor_test?sslmode=disable" \
+ALLOW_DESTRUCTIVE_TEST_DATABASE=1 \
+go test ./...
+```
+
+The test database name must end in `_test`. If `DATABASE_URL` is also set, the test helper verifies that it does not point to the same PostgreSQL host, port, and database.
+
+**Important:** Integration tests drop and recreate the application's tables in the database specified by `TEST_DATABASE_URL`. Use a dedicated, disposable test database. Never point `TEST_DATABASE_URL` at a database containing data you need to keep. The destructive setup requires the explicit `ALLOW_DESTRUCTIVE_TEST_DATABASE=1` opt-in.
 
 GitHub Actions runs tests, `go vet`, and the build for pushes and pull requests. Its workflow provisions a separate PostgreSQL service for integration tests.
 
