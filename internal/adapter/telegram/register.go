@@ -63,6 +63,7 @@ func (b *Bot) RegisterHandlers(
 		cfg,
 		adminTelegramID,
 	)
+	b.WeekLessonsHandler(ctx, lessonService, cfg, adminTelegramID)
 
 	b.CreateInviteHandler(
 		ctx,
