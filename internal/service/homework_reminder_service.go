@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
@@ -11,6 +12,7 @@ import (
 type HomeworkReminderRepository interface {
 	GetDueHomeworkReminders(context.Context, time.Time) ([]domain.HomeworkReminder, error)
 	MarkHomeworkReminderSent(context.Context, int64, domain.HomeworkReminderType, domain.HomeworkReminderRecipient, time.Time) error
+	MarkReminderFailed(context.Context, int64, domain.HomeworkReminderType, domain.HomeworkReminderRecipient, time.Time, string) error
 }
 
 type HomeworkReminderService struct {
@@ -53,6 +55,30 @@ func (s *HomeworkReminderService) MarkReminderSent(
 	}
 	if err := s.repository.MarkHomeworkReminderSent(ctx, homeworkID, reminderType, recipient, sentAt); err != nil {
 		return fmt.Errorf("mark homework reminder sent: %w", err)
+	}
+	return nil
+}
+
+ 
+func (s *HomeworkReminderService) MarkReminderFailed(
+	ctx context.Context,
+	homeworkID int64,
+	reminderType domain.HomeworkReminderType,
+	recipient domain.HomeworkReminderRecipient,
+	failedAt time.Time,
+	lastError string,
+) error {
+	if homeworkID <= 0 || failedAt.IsZero() || strings.TrimSpace(lastError) == "" || len([]rune(lastError)) > 2000 {
+		return domain.ErrInvalidArgument
+	}
+	if reminderType != domain.HomeworkReminder24Hours && reminderType != domain.HomeworkReminder1Hour {
+		return domain.ErrInvalidArgument
+	}
+	if recipient != domain.HomeworkReminderStudent && recipient != domain.HomeworkReminderTutor {
+		return domain.ErrInvalidArgument
+	}
+	if err := s.repository.MarkReminderFailed(ctx, homeworkID, reminderType, recipient, failedAt, lastError); err != nil {
+		return fmt.Errorf("record homework reminder failure: %w", err)
 	}
 	return nil
 }
