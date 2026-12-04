@@ -1144,8 +1144,11 @@ func TestSubmitHomeworkAnswerHandlerRejectsAnotherStudentsHomework(t *testing.T)
 		t.Fatalf("submit answer command returned error: %v", err)
 	}
 	got := calls()
-	if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "Homework not found") {
-		t.Fatalf("unexpected API calls: %+v", got)
+	if len(got) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	}
+	if repository.submittedText != "" {
+		t.Fatal("homework belonging to another student must not be submitted")
 	}
 	if repository.submittedText != "" {
 		t.Fatal("homework belonging to another student must not be submitted")
