@@ -57,7 +57,7 @@ func (l *Lesson) Validate() error {
 		return ErrInvalidArgument
 	}
 
-	if strings.TrimSpace(l.URL) == "" {
+	if strings.TrimSpace(l.URL) == "" || len(l.URL) > 2048 {
 		return ErrInvalidArgument
 	}
 
