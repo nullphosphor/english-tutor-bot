@@ -102,10 +102,15 @@ check: test vet build
 
 # Create a compressed, consistent PostgreSQL backup on the host.
 db-backup:
-	@mkdir -p "$(BACKUP_DIR)"
-	@file="$(BACKUP_DIR)/english-tutor-$$(date -u +%Y%m%dT%H%M%SZ).dump"; \
-	$(COMPOSE) exec -T postgres sh -c 'pg_dump -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -Fc' > "$$file"; \
-	test -s "$$file"; echo "Database backup created: $$file"
+	@set -eu; \
+	mkdir -p "$(BACKUP_DIR)"; \
+	file="$(BACKUP_DIR)/english-tutor-$(date -u +%Y%m%dT%H%M%SZ).dump"; \
+	if $(COMPOSE) exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' > "$file"; then \
+		if [ ! -s "$file" ]; then rm -f "$file"; echo "Database backup is empty" >&2; exit 1; fi; \
+		echo "Database backup created: $file"; \
+	else \
+		rm -f "$file"; echo "Database backup failed" >&2; exit 1; \
+	fi
 
 # Restore a custom-format backup. This replaces the current database contents.
 # Usage: make db-restore BACKUP_FILE=backups/english-tutor-YYYYMMDDTHHMMSSZ.dump
