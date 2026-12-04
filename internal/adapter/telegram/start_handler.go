@@ -54,15 +54,15 @@ func (b *Bot) StartHandler(
 		student, err := studentService.GetStudentByTelegramID(ctx, id)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
+				pending, pendingErr := hasPendingRegistrationForTelegramID(ctx, studentInviteService, id)
+				if pendingErr != nil {
+					return pendingErr
+				}
+				if pending {
+					return c.Send("Your registration request is awaiting tutor approval. You will receive a message when it has been reviewed.")
+				}
 				payload := c.Message().Payload
 				if payload == "" {
-					pending, pendingErr := hasPendingRegistrationForTelegramID(ctx, studentInviteService, id)
-					if pendingErr != nil {
-						return pendingErr
-					}
-					if pending {
-						return c.Send("Your registration request is awaiting tutor approval. You will receive a message when it has been reviewed.")
-					}
 					return c.Send("Welcome! It seems you are not registered. Please contact the admin to get an invitation link.")
 				}
 
