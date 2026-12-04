@@ -348,34 +348,3 @@ func (r *LessonRepository) UpdateLesson(
 
 	return lessonDomain, nil
 }
-
-func (r *LessonRepository) ExistsActiveLesson(
-	ctx context.Context,
-	studentID int64,
-	dateTime time.Time,
-) (bool, error) {
-	query := `
-		SELECT EXISTS (
-		SELECT 1 FROM public.lessons
-		WHERE student_id=$1 AND 
-		date_time=$2 AND
-		status IN ('scheduled', 'in_progress')
-);
-	`
-
-	row := r.pool.QueryRow(
-		ctx,
-		query,
-		studentID,
-		dateTime,
-	)
-
-	var exists bool
-	if err := row.Scan(
-		&exists,
-	); err != nil {
-		return false, fmt.Errorf("scan row: %w", err)
-	}
-
-	return exists, nil
-}
