@@ -949,6 +949,7 @@ func TestLessonRepositoryRescheduleIsOptimisticAndResetsReminders(t *testing.T) 
 	if !updated.DateTime.Equal(original.DateTime) || updated.Version != original.Version+1 {
 		t.Fatalf("rescheduled lesson = %+v, want date %v and version %d", updated, original.DateTime, original.Version+1)
 	}
+	original.Version = updated.Version
 
 	reminders, err := lessonRepo.GetDueReminders(ctx, now.Add(24*time.Hour))
 	if err != nil {
