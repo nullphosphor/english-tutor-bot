@@ -91,7 +91,7 @@ func Run() error {
 
 	homeworkReminderService := service.NewHomeworkReminderService(homeworkRepository)
 	wg.Go(func() {
-		runHomeworkReminderWorker(appCtx, homeworkReminderService, bot, cfg.TimeZone)
+		runHomeworkReminderWorker(appCtx, homeworkReminderService, bot, cfg.AdminTelegramID, cfg.TimeZone)
 	})
 
 	<-shutdownCtx.Done()
