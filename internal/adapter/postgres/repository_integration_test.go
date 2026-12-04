@@ -997,3 +997,106 @@ func TestLessonRepositoryRescheduleIsOptimisticAndResetsReminders(t *testing.T) 
 		t.Fatalf("reschedule with stale version error = %v, want %v", err, domain.ErrConflict)
 	}
 }
+
+func TestHomeworkRepositoryDeadlineReminders(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	homeworkRepo := postgres.NewHomeworkRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 45001, "Deadline Student")
+	now := time.Date(2027, time.April, 2, 10, 0, 0, 0, time.UTC)
+
+	due24Hours := now.Add(24 * time.Hour)
+	homework24Hours, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 24", "Complete the 24 hour exercise", &due24Hours,
+	))
+	if err != nil {
+		t.Fatalf("create 24-hour homework: %v", err)
+	}
+	due1Hour := now.Add(time.Hour)
+	homework1Hour, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 1", "Complete the one hour exercise", &due1Hour,
+	))
+	if err != nil {
+		t.Fatalf("create 1-hour homework: %v", err)
+	}
+
+	reminders, err := homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() error = %v", err)
+	}
+	byHomework := make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	if len(byHomework) != 2 {
+		t.Fatalf("due reminders = %d, want 2", len(byHomework))
+	}
+	if byHomework[homework24Hours.ID].Type != domain.HomeworkReminder24Hours {
+		t.Fatalf("24-hour reminder = %+v", byHomework[homework24Hours.ID])
+	}
+	if byHomework[homework1Hour.ID].Type != domain.HomeworkReminder1Hour {
+		t.Fatalf("1-hour reminder = %+v", byHomework[homework1Hour.ID])
+	}
+
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework24Hours.ID, domain.HomeworkReminder24Hours, now); err != nil {
+		t.Fatalf("mark 24-hour reminder sent: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after delivery error = %v", err)
+	}
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID {
+			t.Fatal("sent 24-hour reminder should not be returned again")
+		}
+	}
+
+	updated, err := homeworkRepo.GetHomeworkByID(ctx, homework24Hours.ID)
+	if err != nil {
+		t.Fatalf("get homework before deadline update: %v", err)
+	}
+	updated.Title = "Unit 24 updated"
+	if _, err := homeworkRepo.UpdateHomework(ctx, updated); err != nil {
+		t.Fatalf("update homework title: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("get reminders after title update: %v", err)
+	}
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID {
+			t.Fatal("changing the title must not reset deadline reminder delivery")
+		}
+	}
+
+	updated, err = homeworkRepo.GetHomeworkByID(ctx, homework24Hours.ID)
+	if err != nil {
+		t.Fatalf("get homework before changing deadline: %v", err)
+	}
+	newDueAt := now.Add(23 * time.Hour)
+	updated.DueAt = &newDueAt
+	if _, err := homeworkRepo.UpdateHomework(ctx, updated); err != nil {
+		t.Fatalf("update homework deadline: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("get reminders after deadline update: %v", err)
+	}
+	found := false
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID && reminder.Type == domain.HomeworkReminder24Hours {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("changing the deadline should make its reminder eligible again")
+	}
+
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, now); err != nil {
+		t.Fatalf("mark 1-hour reminder sent: %v", err)
+	}
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, now); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("duplicate reminder mark error = %v, want %v", err, domain.ErrConflict)
+	}
+}
