@@ -289,7 +289,7 @@ func TestReviewHomeworkHandlerSavesAndSendsFeedback(t *testing.T) {
 	if message := sentText(t, got[0]); !strings.Contains(message, feedback) || !strings.Contains(message, "Unit 4") {
 		t.Errorf("student feedback notification = %q", message)
 	}
-	if message := sentText(t, got[1]); !strings.Contains(message, "feedback has been saved") {
+	if message := sentText(t, got[1]); !strings.Contains(message, "Feedback has been saved") {
 		t.Errorf("tutor response = %q", message)
 	}
 }
