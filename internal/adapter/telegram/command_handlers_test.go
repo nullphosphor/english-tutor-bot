@@ -1144,7 +1144,7 @@ func TestSubmitHomeworkAnswerHandlerRejectsAnotherStudentsHomework(t *testing.T)
 		t.Fatalf("submit answer command returned error: %v", err)
 	}
 	got := calls()
-	if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "not assigned to your account") {
+	if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "Homework not found") {
 		t.Fatalf("unexpected API calls: %+v", got)
 	}
 	if repository.submittedText != "" {
