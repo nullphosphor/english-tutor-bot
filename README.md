@@ -228,7 +228,7 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | `/submit_homework <homework ID> <answer>` | Student | Submit a written answer of up to 3500 characters. |
 | `/week` | Tutor | Display lessons scheduled over the next 7 days. |
 | `/reschedule_lesson <lesson ID> <DD-MM-YYYY HH:MM>` | Tutor | Move a scheduled lesson to a new future date and time. |
-`| /rename_student <student ID> <new name> | Tutor | Change a student's display name. |`
+`/rename_student <student ID> <new name>` | Tutor | Change a student's display name. |
 | `/cancel` | Tutor | Cancel the active lesson, homework, or invitation creation dialog. |
 
 Most other operations are available through inline keyboard menus.
