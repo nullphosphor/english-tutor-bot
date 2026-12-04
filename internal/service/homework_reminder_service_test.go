@@ -17,6 +17,7 @@ type homeworkReminderRepositoryStub struct {
 	markCalls int
 	homeworkID int64
 	kind domain.HomeworkReminderType
+	recipient domain.HomeworkReminderRecipient
 	sentAt time.Time
 }
 
@@ -25,9 +26,15 @@ func (s *homeworkReminderRepositoryStub) GetDueHomeworkReminders(_ context.Conte
 	return s.reminders, s.getErr
 }
 
-func (s *homeworkReminderRepositoryStub) MarkHomeworkReminderSent(_ context.Context, homeworkID int64, kind domain.HomeworkReminderType, sentAt time.Time) error {
+func (s *homeworkReminderRepositoryStub) MarkHomeworkReminderSent(
+	_ context.Context,
+	homeworkID int64,
+	kind domain.HomeworkReminderType,
+	recipient domain.HomeworkReminderRecipient,
+	sentAt time.Time,
+) error {
 	s.markCalls++
-	s.homeworkID, s.kind, s.sentAt = homeworkID, kind, sentAt
+	s.homeworkID, s.kind, s.recipient, s.sentAt = homeworkID, kind, recipient, sentAt
 	return s.markErr
 }
 
@@ -69,24 +76,26 @@ func TestHomeworkReminderServiceMarkReminderSent(t *testing.T) {
 	repository := &homeworkReminderRepositoryStub{}
 	reminderService := NewHomeworkReminderService(repository)
 
-	if err := reminderService.MarkReminderSent(context.Background(), 7, domain.HomeworkReminder1Hour, now); err != nil {
+	if err := reminderService.MarkReminderSent(context.Background(), 7, domain.HomeworkReminder1Hour, domain.HomeworkReminderStudent, now); err != nil {
 		t.Fatalf("MarkReminderSent() error = %v", err)
 	}
 	if repository.markCalls != 1 || repository.homeworkID != 7 ||
-		repository.kind != domain.HomeworkReminder1Hour || !repository.sentAt.Equal(now) {
+		repository.kind != domain.HomeworkReminder1Hour || repository.recipient != domain.HomeworkReminderStudent || !repository.sentAt.Equal(now) {
 		t.Fatalf("unexpected repository call: %+v", repository)
 	}
 
 	for _, test := range []struct {
 		homeworkID int64
 		kind domain.HomeworkReminderType
+		recipient domain.HomeworkReminderRecipient
 		sentAt time.Time
 	}{
-		{homeworkID: 0, kind: domain.HomeworkReminder1Hour, sentAt: now},
-		{homeworkID: 7, kind: "unexpected", sentAt: now},
-		{homeworkID: 7, kind: domain.HomeworkReminder24Hours},
+		{homeworkID: 0, kind: domain.HomeworkReminder1Hour, recipient: domain.HomeworkReminderStudent, sentAt: now},
+		{homeworkID: 7, kind: "unexpected", recipient: domain.HomeworkReminderStudent, sentAt: now},
+		{homeworkID: 7, kind: domain.HomeworkReminder24Hours, recipient: domain.HomeworkReminderStudent},
+		{homeworkID: 7, kind: domain.HomeworkReminder1Hour, recipient: "unknown", sentAt: now},
 	} {
-		if err := reminderService.MarkReminderSent(context.Background(), test.homeworkID, test.kind, test.sentAt); !errors.Is(err, domain.ErrInvalidArgument) {
+		if err := reminderService.MarkReminderSent(context.Background(), test.homeworkID, test.kind, test.recipient, test.sentAt); !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("MarkReminderSent(%d, %q) error = %v, want %v", test.homeworkID, test.kind, err, domain.ErrInvalidArgument)
 		}
 	}
