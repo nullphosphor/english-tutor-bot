@@ -356,7 +356,6 @@ func TestLessonRepositoryCountsUpcomingAndOptimisticUpdates(t *testing.T) {
 	now := time.Date(2027, time.March, 1, 10, 0, 0, 0, time.UTC)
 	futureScheduled := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(time.Hour))
 	futureCancelled := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(2*time.Hour))
-	pastScheduled := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(-time.Hour))
 	completed := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(3*time.Hour))
 
 	futureCancelled.Status = domain.LessonStatusCancelled
@@ -389,29 +388,25 @@ func TestLessonRepositoryCountsUpcomingAndOptimisticUpdates(t *testing.T) {
 		t.Fatalf("GetUpcomingStudentLessons() = %+v, want only lesson %d", upcoming, futureScheduled.ID)
 	}
 
-	exists, err := lessonRepo.ExistsActiveLesson(ctx, student.ID, futureScheduled.DateTime)
-	if err != nil {
-		t.Fatalf("ExistsActiveLesson() error = %v", err)
-	}
-	if !exists {
-		t.Fatal("ExistsActiveLesson() = false for a scheduled lesson")
-	}
-
-	exists, err = lessonRepo.ExistsActiveLesson(ctx, student.ID, futureCancelled.DateTime)
-	if err != nil {
-		t.Fatalf("ExistsActiveLesson(cancelled) error = %v", err)
-	}
-	if exists {
-		t.Fatal("ExistsActiveLesson() = true for a cancelled lesson")
+	duplicate := domain.NewLesson(
+		student.ID,
+		futureScheduled.DateTime,
+		"Zoom",
+		"https://zoom.us/j/duplicate",
+	)
+	if _, err := lessonRepo.CreateLesson(ctx, duplicate); !errors.Is(err, domain.ErrDuplicateLesson) {
+		t.Fatalf("CreateLesson() for an active duplicate error = %v, want %v", err, domain.ErrDuplicateLesson)
 	}
 
-	// A scheduled lesson in the past is still considered active by this repository query.
-	exists, err = lessonRepo.ExistsActiveLesson(ctx, student.ID, pastScheduled.DateTime)
-	if err != nil {
-		t.Fatalf("ExistsActiveLesson(past scheduled) error = %v", err)
-	}
-	if !exists {
-		t.Fatal("ExistsActiveLesson() = false for a past lesson whose status is still scheduled")
+	// A cancelled lesson does not reserve its former time slot.
+	replacement := domain.NewLesson(
+		student.ID,
+		futureCancelled.DateTime,
+		"Zoom",
+		"https://zoom.us/j/replacement",
+	)
+	if _, err := lessonRepo.CreateLesson(ctx, replacement); err != nil {
+		t.Fatalf("CreateLesson() at a cancelled lesson's time: %v", err)
 	}
 
 	startedAt = now
