@@ -12,7 +12,10 @@ import (
 	tele "gopkg.in/telebot.v4"
 )
 
-const homeworkPageMessageLimit = 3800
+const (
+	homeworkPageMessageLimit = 3800
+	homeworkPageItemLimit = 40
+)
 
 func homeworkStatusLabel(status domain.HomeworkStatus) string {
 	switch status {
@@ -73,7 +76,7 @@ func splitHomeworkPages(cfg config.Config, homeworks []domain.Homework) [][]doma
 	for _, homework := range homeworks {
 		details := formatHomeworkDetails(cfg, homework)
 		additionalLength := telegramTextLength(details) + 2
-		if len(current) > 0 && currentLength+additionalLength > homeworkPageMessageLimit {
+		if len(current) > 0 && (len(current) >= homeworkPageItemLimit || currentLength+additionalLength > homeworkPageMessageLimit) {
 			pages = append(pages, current)
 			current = make([]domain.Homework, 0)
 			currentLength = telegramTextLength(heading)
