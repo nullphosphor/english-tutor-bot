@@ -45,7 +45,7 @@ func (b *Bot) HelpHandler(
 			"Student commands\n\n"+
 				"/start — open your student menu\n"+
 				"/submit_answer <homework ID> <answer> — submit a written homework answer\n\n"+
-				"Use the inline menu to view upcoming lessons, homework, and your progress.",
+				"Use the inline menu to view upcoming lessons, homework, and My progress.",
 		)
 	})
 }
