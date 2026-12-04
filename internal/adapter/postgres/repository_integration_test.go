@@ -1116,3 +1116,124 @@ func TestHomeworkRepositoryDeadlineReminders(t *testing.T) {
 		t.Fatalf("duplicate reminder mark error = %v, want %v", err, domain.ErrConflict)
 	}
 }
+
+
+func TestHomeworkRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	homeworkRepo := postgres.NewHomeworkRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 25001, "Homework Reminder Student")
+	now := time.Date(2027, time.July, 8, 10, 0, 0, 0, time.UTC)
+	due24 := now.Add(24 * time.Hour)
+	due1 := now.Add(time.Hour)
+
+	homework24, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 1", "Complete the exercises", &due24,
+	))
+	if err != nil {
+		t.Fatalf("create 24-hour homework: %v", err)
+	}
+	homework1, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 2", "Complete the exercises", &due1,
+	))
+	if err != nil {
+		t.Fatalf("create 1-hour homework: %v", err)
+	}
+
+	reminders, err := homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() error = %v", err)
+	}
+	if len(reminders) != 2 {
+		t.Fatalf("GetDueHomeworkReminders() returned %d reminders, want 2", len(reminders))
+	}
+	byHomework := make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	if byHomework[homework24.ID].Type != domain.HomeworkReminder24Hours {
+		t.Fatalf("24-hour homework reminder = %+v", byHomework[homework24.ID])
+	}
+	if byHomework[homework1.ID].Type != domain.HomeworkReminder1Hour {
+		t.Fatalf("1-hour homework reminder = %+v", byHomework[homework1.ID])
+	}
+
+	if err := homeworkRepo.MarkHomeworkReminderSent(
+		ctx, homework24.ID, domain.HomeworkReminder24Hours,
+		domain.HomeworkReminderStudent, now,
+	); err != nil {
+		t.Fatalf("mark student 24-hour homework reminder: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after student delivery error = %v", err)
+	}
+	byHomework = make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	partial := byHomework[homework24.ID]
+	if !partial.StudentSent || partial.TutorSent {
+		t.Fatalf("recipient delivery flags = student:%t tutor:%t, want true/false", partial.StudentSent, partial.TutorSent)
+	}
+
+	for _, homework := range []struct {
+		id int64
+		kind domain.HomeworkReminderType
+	}{
+		{id: homework24.ID, kind: domain.HomeworkReminder24Hours},
+		{id: homework1.ID, kind: domain.HomeworkReminder1Hour},
+	} {
+		for _, recipient := range []domain.HomeworkReminderRecipient{
+			domain.HomeworkReminderStudent,
+			domain.HomeworkReminderTutor,
+		} {
+			if homework.id == homework24.ID && recipient == domain.HomeworkReminderStudent {
+				continue
+			}
+			if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework.id, homework.kind, recipient, now); err != nil {
+				t.Fatalf("mark %s reminder for homework %d: %v", recipient, homework.id, err)
+			}
+		}
+	}
+
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after all deliveries error = %v", err)
+	}
+	if len(reminders) != 0 {
+		t.Fatalf("GetDueHomeworkReminders() after all deliveries = %+v, want none", reminders)
+	}
+
+	// A bot restart during a reminder window should not permanently lose a notification.
+	late24 := now.Add(20 * time.Hour)
+	late1 := now.Add(4 * time.Hour)
+	homeworkLate24, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 3", "Complete the exercises", &late24,
+	))
+	if err != nil {
+		t.Fatalf("create late 24-hour reminder homework: %v", err)
+	}
+	homeworkLate1, err := homeworkRepo.CreateHomework(ctx, domain.NewHomework(
+		student.ID, "Unit 4", "Complete the exercises", &late1,
+	))
+	if err != nil {
+		t.Fatalf("create late 1-hour reminder homework: %v", err)
+	}
+	catchUpNow := now.Add(3*time.Hour + 20*time.Minute)
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, catchUpNow)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after downtime error = %v", err)
+	}
+	byHomework = make(map[int64]domain.HomeworkReminder, len(reminders))
+	for _, reminder := range reminders {
+		byHomework[reminder.HomeworkID] = reminder
+	}
+	if byHomework[homeworkLate24.ID].Type != domain.HomeworkReminder24Hours {
+		t.Fatalf("late 24-hour homework reminder = %+v", byHomework[homeworkLate24.ID])
+	}
+	if byHomework[homeworkLate1.ID].Type != domain.HomeworkReminder1Hour {
+		t.Fatalf("late 1-hour homework reminder = %+v", byHomework[homeworkLate1.ID])
+	}
+}
