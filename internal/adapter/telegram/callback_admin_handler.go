@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log"
 	"strconv"
-	"time"
 	"github.com/nullphosphor/english-tutor-bot/internal/config"
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
 	"github.com/nullphosphor/english-tutor-bot/internal/service"
