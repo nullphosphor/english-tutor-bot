@@ -55,7 +55,7 @@ func (b *Bot) handleHomeworkSubmission(
 	homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
 	if err != nil { return fmt.Errorf("refresh student homework after submission: %w", err) }
 	msg, menu := buildStudentHomeworkMessage(cfg, homeworks, "Back to main menu", "main_menu")
-	return c.Edit("Your homework was submitted. Your tutor has been notified.\n\n"+msg, menu)
+	return c.Edit("Your homework was submitted. Your tutor can now review it.\n\n"+msg, menu)
 }
 
 func (b *Bot) handleHomeworkReview(
