@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
@@ -276,4 +277,104 @@ func (r *HomeworkRepository) ReviewHomework(
 		return domain.Homework{}, fmt.Errorf("can't review homework: %w", err)
 	}
 	return homework, nil
+}
+
+func (r *HomeworkRepository) GetDueHomeworkReminders(
+	ctx context.Context,
+	now time.Time,
+) ([]domain.HomeworkReminder, error) {
+	query := `
+		SELECT
+			h.id,
+			h.student_id,
+			s.telegram_id,
+			s.name,
+			h.title,
+			h.due_at,
+			CASE
+				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes' THEN '1h'
+				ELSE '24h'
+			END AS reminder_type,
+			CASE
+				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
+					THEN h.reminder_1h_student_sent_at IS NOT NULL
+				ELSE h.reminder_24h_student_sent_at IS NOT NULL
+			END AS student_sent
+		FROM public.homeworks h
+		JOIN public.students s ON s.id = h.student_id
+		WHERE s.is_active = TRUE
+			AND h.status = 'pending'
+			AND h.due_at > $1
+			AND (
+				(h.reminder_24h_student_sent_at IS NULL
+					AND h.due_at > $1::timestamptz + INTERVAL '65 minutes'
+					AND h.due_at <= $1::timestamptz + INTERVAL '24 hours')
+				OR
+				(h.reminder_1h_student_sent_at IS NULL
+					AND h.due_at <= $1::timestamptz + INTERVAL '65 minutes')
+			)
+		ORDER BY h.due_at ASC, h.id ASC;
+	`
+
+	rows, err := r.pool.Query(ctx, query, now)
+	if err != nil {
+		return nil, fmt.Errorf("query due homework reminders: %w", err)
+	}
+	defer rows.Close()
+
+	reminders := make([]domain.HomeworkReminder, 0)
+	for rows.Next() {
+		var reminder domain.HomeworkReminder
+		if err := rows.Scan(
+			&reminder.HomeworkID,
+			&reminder.StudentID,
+			&reminder.StudentTelegramID,
+			&reminder.StudentName,
+			&reminder.Title,
+			&reminder.DueAt,
+			&reminder.Type,
+			&reminder.StudentSent,
+		); err != nil {
+			return nil, fmt.Errorf("scan due homework reminder: %w", err)
+		}
+		reminders = append(reminders, reminder)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate due homework reminders: %w", err)
+	}
+	return reminders, nil
+}
+
+func (r *HomeworkRepository) MarkHomeworkReminderSent(
+	ctx context.Context,
+	homeworkID int64,
+	reminderType domain.HomeworkReminderType,
+	sentAt time.Time,
+) error {
+	var query string
+	switch reminderType {
+	case domain.HomeworkReminder24Hours:
+		query = `
+			UPDATE public.homeworks
+			SET reminder_24h_student_sent_at = $1
+			WHERE id = $2 AND status = 'pending' AND reminder_24h_student_sent_at IS NULL;
+		`
+	case domain.HomeworkReminder1Hour:
+		query = `
+			UPDATE public.homeworks
+			SET reminder_1h_student_sent_at = $1
+			WHERE id = $2 AND status = 'pending' AND reminder_1h_student_sent_at IS NULL;
+		`
+	default:
+		return domain.ErrInvalidArgument
+	}
+
+	tag, err := r.pool.Exec(ctx, query, sentAt, homeworkID)
+	if err != nil {
+		return fmt.Errorf("mark homework reminder sent: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrConflict
+	}
+	return nil
 }
