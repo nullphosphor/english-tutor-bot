@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/config"
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
@@ -120,24 +121,85 @@ func buildStudentLessonsMessage(
 	lessons []domain.Lesson,
 	cfg config.Config,
 ) (string, *tele.ReplyMarkup) {
-	var builder strings.Builder
-	menu := &tele.ReplyMarkup{}
-	menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
+	return buildStudentLessonsMessageAtPage(count, lessons, cfg, 0)
+}
 
-	fmt.Fprintf(&builder, "My lessons\n\nTotal lessons: %d\n\nUpcoming lessons\n\n", count)
-	if len(lessons) == 0 {
-		builder.WriteString("You don't have any upcoming lessons")
-	}
+func splitStudentLessonPages(lessons []domain.Lesson, cfg config.Config) [][]domain.Lesson {
+	pages := make([][]domain.Lesson, 0, (len(lessons)+studentListPageSize-1)/studentListPageSize)
+	var current []domain.Lesson
+	currentRunes := 0
+
 	for _, lesson := range lessons {
-		fmt.Fprintf(
-			&builder,
-			"Date: %s\nPlatform: %s\nURL: %s\n\n",
+		details := fmt.Sprintf(
+			"Date: %s\nPlatform: %s\nURL: %s",
 			lesson.DateTime.In(cfg.TimeZone).Format("02-01-2006 15:04"),
 			lesson.Platform,
 			lesson.URL,
 		)
+		detailsRunes := utf8.RuneCountInString(details)
+		separator := 0
+		if len(current) > 0 {
+			separator = 2
+		}
+		if len(current) > 0 && (len(current) >= studentListPageSize ||
+			currentRunes+separator+detailsRunes > 3500) {
+			pages = append(pages, current)
+			current = nil
+			currentRunes = 0
+			separator = 0
+		}
+		current = append(current, lesson)
+		currentRunes += separator + detailsRunes
 	}
-	return builder.String(), menu
+	if len(current) > 0 {
+		pages = append(pages, current)
+	}
+	return pages
+}
+
+func buildStudentLessonsMessageAtPage(
+	count int64,
+	lessons []domain.Lesson,
+	cfg config.Config,
+	page int,
+) (string, *tele.ReplyMarkup) {
+	menu := &tele.ReplyMarkup{}
+	if len(lessons) == 0 {
+		menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
+		return fmt.Sprintf("My lessons\n\nTotal lessons: %d\n\nYou don't have any upcoming lessons", count), menu
+	}
+
+	pages := splitStudentLessonPages(lessons, cfg)
+	if page < 0 || page >= len(pages) {
+		page = 0
+	}
+	current := pages[page]
+	messages := make([]string, 0, len(current))
+	for _, lesson := range current {
+		messages = append(messages, fmt.Sprintf(
+			"Date: %s\nPlatform: %s\nURL: %s",
+			lesson.DateTime.In(cfg.TimeZone).Format("02-01-2006 15:04"),
+			lesson.Platform,
+			lesson.URL,
+		))
+	}
+
+	rows := make([]tele.Row, 0, 3)
+	if len(pages) > 1 {
+		rows = append(rows, addStudentPageNavigation(menu, page, len(pages), "student_lessons_page")...)
+	}
+	rows = append(rows, menu.Row(menu.Data("Back to main menu", "main_menu")))
+	menu.Inline(rows...)
+
+	pageLabel := ""
+	if len(pages) > 1 {
+		pageLabel = fmt.Sprintf(" (page %d/%d)", page+1, len(pages))
+	}
+	message := fmt.Sprintf(
+		"My lessons\n\nTotal lessons: %d\n\nUpcoming lessons%s\n\n%s",
+		count, pageLabel, strings.Join(messages, "\n\n"),
+	)
+	return message, menu
 }
 
 func buildStudentsHomeworkMessage(students []domain.Student) (string, *tele.ReplyMarkup) {
