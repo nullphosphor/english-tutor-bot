@@ -2,6 +2,13 @@ package domain
 
 import "time"
 
+type HomeworkReminderType string
+
+const (
+	HomeworkReminder24Hours HomeworkReminderType = "24h"
+	HomeworkReminder1Hour   HomeworkReminderType = "1h"
+)
+
 type HomeworkReminder struct {
 	HomeworkID        int64
 	StudentID         int64
@@ -9,6 +16,6 @@ type HomeworkReminder struct {
 	StudentName       string
 	Title             string
 	DueAt             time.Time
-	Type              LessonReminderType
+	Type              HomeworkReminderType
 	StudentSent       bool
 }
