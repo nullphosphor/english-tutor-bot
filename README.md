@@ -26,6 +26,7 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 - **Registration** — join the bot through an invitation link and wait for tutor approval.
 - **Upcoming lessons** — view scheduled lessons and meeting details in pages, with automatic reminders around 24 hours and 1 hour before each lesson.
 - **Homework** — view assigned homework and deadlines, mark assignments as completed, and see when the tutor has reviewed them.
+- **Progress overview** — see lesson history totals and homework completion/review counts.
 
 ## Tech Stack
 
@@ -223,6 +224,7 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | `/week` | Tutor | Display lessons scheduled over the next 7 days. |
 | `/reschedule_lesson <lesson ID> <DD-MM-YYYY HH:MM>` | Tutor | Move a scheduled lesson to a new future date and time. |
 | `/rename_student <student ID> <new name>` | Tutor | Change a student's display name. |
+| `/stats` | Tutor | Show a summary of students, lessons, and homework. |
 | `/cancel` | Tutor | Cancel the active lesson, homework, or invitation creation dialog. |
 
 Most other operations are available through inline keyboard menus.
@@ -265,7 +267,7 @@ in_progress
 completed
 ```
 
-A scheduled or in-progress lesson can also be cancelled. The bot sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
+A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
 
 ## Student Registration Workflow
 
@@ -280,13 +282,13 @@ Invitation tokens are stored as SHA-256 hashes rather than as plaintext tokens.
 
 ## Homework Workflow
 
-1. The tutor assigns homework and optionally sets a deadline.
+1. The tutor assigns homework and optionally sets a deadline. The student receives the assignment details immediately.
 2. The student sees the assignment with the `pending` status.
 3. The student marks the assignment as completed; its status changes to `submitted`.
 4. The tutor receives a Telegram notification and confirms the review.
 5. The status changes to `reviewed`, and the student receives a notification.
 
-Only the assigned active student can submit homework. Status transitions use optimistic version checks, so repeated or outdated inline-button callbacks cannot submit or review the same assignment twice. Submitted and reviewed assignments can no longer be edited or deleted.
+Only the assigned active student can submit homework. Status transitions use optimistic version checks, so repeated or outdated inline-button callbacks cannot submit or review the same assignment twice. Submitted and reviewed assignments can no longer be edited or deleted. Students are notified when homework is updated or removed.
 
 ## Database Migrations
 
