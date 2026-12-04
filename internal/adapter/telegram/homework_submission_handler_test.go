@@ -63,7 +63,10 @@ func (s *homeworkAnswerRepositoryStub) SubmitHomeworkWithText(
 	return updated, nil
 }
 func (s *homeworkAnswerRepositoryStub) ReviewHomework(context.Context, int64, int64) (domain.Homework, error) {
-	return domain.Homework{}, domain.ErrConfunc (s *homeworkAnswerRepositoryStub) ReviewHomeworkWithFeedback(
+	return domain.Homework{}, domain.ErrConflict
+}
+
+func (s *homeworkAnswerRepositoryStub) ReviewHomeworkWithFeedback(
 	_ context.Context,
 	homeworkID, version int64,
 	feedback string,
@@ -85,8 +88,6 @@ func (s *homeworkAnswerRepositoryStub) ReviewHomework(context.Context, int64, in
 	return s.homework, nil
 }
 
-flict
-}
 func (s *homeworkAnswerRepositoryStub) UpdateHomework(context.Context, domain.Homework) (domain.Homework, error) {
 	return domain.Homework{}, domain.ErrConflict
 }
