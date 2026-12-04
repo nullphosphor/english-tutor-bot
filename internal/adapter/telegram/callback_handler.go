@@ -523,6 +523,50 @@ func (b *Bot) CallbackHandler(
 				return c.Edit("Student invitation creation was cancelled.")
 			case "today_lessons":
 				return b.editTodayLessons(ctx, c, lessonService, cfg)
+			case "pending_invites":
+				invites, err := studentInviteService.GetPendingInvites(ctx)
+				if err != nil {
+					return fmt.Errorf("get pending registration requests: %w", err)
+				}
+				message, menu := buildPendingInvitesMessage(invites, cfg)
+				return c.Edit(message, menu)
+			case "pending_invites_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen pending registrations.")
+				}
+				invites, err := studentInviteService.GetPendingInvites(ctx)
+				if err != nil {
+					return fmt.Errorf("get pending registration requests: %w", err)
+				}
+				message, menu := buildPendingInvitesMessageAtPage(invites, cfg, page)
+				return c.Edit(message, menu)
+			case "students_active_page", "students_inactive_page", "students_homework_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen the student list.")
+				}
+				active := button != "students_inactive_page"
+				students, err := studentService.GetStudents(ctx, active)
+				if err != nil {
+					return fmt.Errorf("get students: %w", err)
+				}
+				if button == "students_homework_page" {
+					message, menu := buildStudentsHomeworkMessageAtPage(students, page)
+					return c.Edit(message, menu)
+				}
+				if active {
+					message, menu := buildStudentListMessageAtPage(
+						students, page, "Here are your active students", "Deactivate",
+						"student_deactivate", "students_active_page",
+					)
+					return c.Edit(message, menu)
+				}
+				message, menu := buildStudentListMessageAtPage(
+					students, page, "Here are your inactive students", "Activate",
+					"student_activate", "students_inactive_page",
+				)
+				return c.Edit(message, menu)
 			case "main_menu":
 				firstName := c.Callback().Sender.FirstName
 				if firstName == "" {
