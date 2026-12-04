@@ -503,13 +503,16 @@ func TestCallbackHandlerAdminDeactivatesStudent(t *testing.T) {
 
 	got := calls()
 
-	if len(got) != 2 {
-		t.Fatalf("expected 2 API calls, got %d", len(got))
+	if len(got) != 3 {
+		t.Fatalf("expected 3 API calls (callback answer, student notification, refreshed list), got %d", len(got))
+	}
+	if message := sentText(t, got[1]); !strings.Contains(message, "deactivated") {
+		t.Errorf("student notification = %q", message)
 	}
 
 	const want = "You don't have any active students yet"
 
-	if message := sentText(t, got[1]); message != want {
+	if message := sentText(t, got[2]); message != want {
 		t.Errorf("unexpected message:\n got: %q\nwant: %q", message, want)
 	}
 }
@@ -549,12 +552,15 @@ func TestCallbackHandlerAdminActivatesStudent(t *testing.T) {
 	}
 
 	got := calls()
-	if len(got) != 2 {
-		t.Fatalf("expected 2 API calls, got %d", len(got))
+	if len(got) != 3 {
+		t.Fatalf("expected 3 API calls (callback answer, student notification, refreshed list), got %d", len(got))
+	}
+	if message := sentText(t, got[1]); !strings.Contains(message, "reactivated") {
+		t.Errorf("student notification = %q", message)
 	}
 
 	const want = "You don't have any inactive students yet"
-	if message := sentText(t, got[1]); message != want {
+	if message := sentText(t, got[2]); message != want {
 		t.Errorf("unexpected message: got %q, want %q", message, want)
 	}
 }
@@ -762,11 +768,14 @@ func TestCallbackHandlerAdminStudentsListReturnsRepositoryError(t *testing.T) {
 	}
 
 	got := calls()
-	if len(got) != 1 {
-		t.Fatalf("Telegram API calls = %d, want 1", len(got))
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2 (callback answer and student notification)", len(got))
 	}
 	if got[0].method != "answerCallbackQuery" {
-		t.Errorf("API method = %q, want answerCallbackQuery", got[0].method)
+		t.Errorf("first API method = %q, want answerCallbackQuery", got[0].method)
+	}
+	if message := sentText(t, got[1]); !strings.Contains(message, "deactivated") {
+		t.Errorf("student notification = %q", message)
 	}
 }
 
