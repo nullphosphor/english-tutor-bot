@@ -207,13 +207,14 @@ func (s *callbackFlowHomeworkRepositoryStub) DeleteHomework(_ context.Context, h
 }
 
 type callbackFlowInviteRepositoryStub struct {
-	student      domain.Student
-	invite       domain.StudentInvite
-	approveErr   error
-	rejectErr    error
-	approveCalls int
-	rejectCalls  int
-	gotInviteID  int64
+	student        domain.Student
+	invite         domain.StudentInvite
+	pendingInvites []domain.StudentInvite
+	approveErr     error
+	rejectErr      error
+	approveCalls   int
+	rejectCalls    int
+	gotInviteID    int64
 }
 
 func (s *callbackFlowInviteRepositoryStub) CreateInvite(_ context.Context, invite domain.StudentInvite) (domain.StudentInvite, error) {
@@ -223,7 +224,7 @@ func (s *callbackFlowInviteRepositoryStub) RequestRegistration(context.Context, 
 	return s.invite, nil
 }
 func (s *callbackFlowInviteRepositoryStub) GetPendingInvites(context.Context) ([]domain.StudentInvite, error) {
-	return nil, nil
+	return s.pendingInvites, nil
 }
 func (s *callbackFlowInviteRepositoryStub) ApproveInvite(_ context.Context, inviteID int64) (domain.Student, error) {
 	s.approveCalls++
@@ -1423,4 +1424,43 @@ func TestCallbackHandlerHomeworkPagination(t *testing.T) {
 			t.Fatalf("second admin page has unexpected content: %q", message)
 		}
 	})
+}
+
+func TestCallbackHandlerPendingInvitePages(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const adminID int64 = 100
+	pending := make([]domain.StudentInvite, 10)
+	for i := range pending {
+		requesterID := int64(1000 + i)
+		requestedAt := time.Date(2027, time.January, 1, 10+i, 0, 0, 0, time.UTC)
+		pending[i] = domain.StudentInvite{
+			ID:                  int64(i + 1),
+			StudentName:         "Student " + string(rune('A'+i)),
+			RequesterTelegramID: &requesterID,
+			Status:              domain.StudentInviteStatusPending,
+			RequestedAt:         &requestedAt,
+		}
+	}
+	repository := &callbackFlowInviteRepositoryStub{pendingInvites: pending}
+	registerCallbackHandlerWithAllDependenciesForTest(
+		bot, nil, nil, nil, service.NewStudentInviteService(repository),
+		nil, nil, nil, callbackConfigForTest(), adminID,
+	)
+
+	if err := triggerCallbackForTest(t, bot, newCallbackUpdate(adminID, "Teacher", "pending_invites_page|1")); err != nil {
+		t.Fatalf("CallbackHandler returned error: %v", err)
+	}
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want 2", len(got))
+	}
+	message := sentText(t, got[1])
+	for _, want := range []string{"page 2/2", "Request ID: 9", "Student J", "Telegram ID: 1009"} {
+		if !strings.Contains(message, want) {
+			t.Errorf("pending invite page = %q, want it to contain %q", message, want)
+		}
+	}
+	if strings.Contains(message, "Request ID: 1") {
+		t.Errorf("second page unexpectedly contains the first request: %q", message)
+	}
 }
