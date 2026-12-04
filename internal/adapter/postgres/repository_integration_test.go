@@ -843,8 +843,8 @@ func TestLessonRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) 
 	student := mustCreateStudent(t, ctx, studentRepo, 23001, "Reminder Student")
 	now := time.Date(2027, time.April, 2, 10, 0, 0, 0, time.UTC)
 
-	lesson24Hours := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(12*time.Hour))
-	lesson1Hour := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(30*time.Minute))
+	lesson24Hours := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(24*time.Hour))
+	lesson1Hour := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(time.Hour))
 
 	reminders, err := lessonRepo.GetDueReminders(ctx, now)
 	if err != nil {
