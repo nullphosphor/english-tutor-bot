@@ -33,8 +33,9 @@ type Homework struct {
 
 	Status      HomeworkStatus
 	SubmittedAt *time.Time
-	ReviewedAt  *time.Time
-	Version     int64
+	ReviewedAt     *time.Time
+	ReviewFeedback string
+	Version        int64
 }
 
 func NewHomework(
