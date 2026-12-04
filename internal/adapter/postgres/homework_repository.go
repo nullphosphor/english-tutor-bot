@@ -304,18 +304,25 @@ func (r *HomeworkRepository) GetDueHomeworkReminders(
 				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
 					THEN h.reminder_1h_student_sent_at IS NOT NULL
 				ELSE h.reminder_24h_student_sent_at IS NOT NULL
-			END AS student_sent
+			END AS student_sent,
+			CASE
+				WHEN h.due_at <= $1::timestamptz + INTERVAL '65 minutes'
+					THEN h.reminder_1h_tutor_sent_at IS NOT NULL
+				ELSE h.reminder_24h_tutor_sent_at IS NOT NULL
+			END AS tutor_sent
 		FROM public.homeworks h
 		JOIN public.students s ON s.id = h.student_id
 		WHERE s.is_active = TRUE
 			AND h.status = 'pending'
 			AND h.due_at > $1
 			AND (
-				(h.reminder_24h_student_sent_at IS NULL
+				((h.reminder_24h_student_sent_at IS NULL
+					OR h.reminder_24h_tutor_sent_at IS NULL)
 					AND h.due_at > $1::timestamptz + INTERVAL '65 minutes'
 					AND h.due_at <= $1::timestamptz + INTERVAL '24 hours')
 				OR
-				(h.reminder_1h_student_sent_at IS NULL
+				((h.reminder_1h_student_sent_at IS NULL
+					OR h.reminder_1h_tutor_sent_at IS NULL)
 					AND h.due_at <= $1::timestamptz + INTERVAL '65 minutes')
 			)
 		ORDER BY h.due_at ASC, h.id ASC;
@@ -339,6 +346,7 @@ func (r *HomeworkRepository) GetDueHomeworkReminders(
 			&reminder.DueAt,
 			&reminder.Type,
 			&reminder.StudentSent,
+			&reminder.TutorSent,
 		); err != nil {
 			return nil, fmt.Errorf("scan due homework reminder: %w", err)
 		}
@@ -354,21 +362,34 @@ func (r *HomeworkRepository) MarkHomeworkReminderSent(
 	ctx context.Context,
 	homeworkID int64,
 	reminderType domain.HomeworkReminderType,
+	recipient domain.HomeworkReminderRecipient,
 	sentAt time.Time,
 ) error {
 	var query string
-	switch reminderType {
-	case domain.HomeworkReminder24Hours:
+	switch {
+	case reminderType == domain.HomeworkReminder24Hours && recipient == domain.HomeworkReminderStudent:
 		query = `
 			UPDATE public.homeworks
 			SET reminder_24h_student_sent_at = $1
 			WHERE id = $2 AND status = 'pending' AND reminder_24h_student_sent_at IS NULL;
 		`
-	case domain.HomeworkReminder1Hour:
+	case reminderType == domain.HomeworkReminder24Hours && recipient == domain.HomeworkReminderTutor:
+		query = `
+			UPDATE public.homeworks
+			SET reminder_24h_tutor_sent_at = $1
+			WHERE id = $2 AND status = 'pending' AND reminder_24h_tutor_sent_at IS NULL;
+		`
+	case reminderType == domain.HomeworkReminder1Hour && recipient == domain.HomeworkReminderStudent:
 		query = `
 			UPDATE public.homeworks
 			SET reminder_1h_student_sent_at = $1
 			WHERE id = $2 AND status = 'pending' AND reminder_1h_student_sent_at IS NULL;
+		`
+	case reminderType == domain.HomeworkReminder1Hour && recipient == domain.HomeworkReminderTutor:
+		query = `
+			UPDATE public.homeworks
+			SET reminder_1h_tutor_sent_at = $1
+			WHERE id = $2 AND status = 'pending' AND reminder_1h_tutor_sent_at IS NULL;
 		`
 	default:
 		return domain.ErrInvalidArgument
