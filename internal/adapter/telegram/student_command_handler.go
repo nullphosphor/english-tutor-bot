@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"strconv"
 	"strings"
 	"unicode"
@@ -114,7 +115,7 @@ func (b *Bot) SubmitHomeworkAnswerHandler(
 				student.Name, submitted.Title, submitted.SubmissionText,
 			),
 		); notifyErr != nil {
-			return fmt.Errorf("notify tutor about written homework answer: %w", notifyErr)
+			log.Printf("notify tutor about written homework answer: %v", notifyErr)
 		}
 		return c.Send(fmt.Sprintf("Your answer for \"%s\" was submitted successfully.", submitted.Title))
 	})
