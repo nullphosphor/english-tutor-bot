@@ -1024,9 +1024,12 @@ func TestCallbackHandlerAdminStudentInviteApproveAndReject(t *testing.T) {
 		}
 		if repo.approveCalls != 1 || repo.gotInviteID != 77 { t.Errorf("ApproveInvite calls=%d inviteID=%d, want 1 and 77", repo.approveCalls, repo.gotInviteID) }
 		got := calls()
-		if len(got) != 2 { t.Fatalf("Telegram API calls = %d, want 2", len(got)) }
+		if len(got) != 3 { t.Fatalf("Telegram API calls = %d, want 3 (callback answer, student notification, admin edit)", len(got)) }
+		if message := sentText(t, got[1]); !strings.Contains(message, "registration request has been approved") {
+			t.Errorf("student notification = %q", message)
+		}
 		for _, want := range []string{"The student has been successfully registered", "Telegram ID: 1200", "Student name:  Charlie", "Active: true"} {
-			if message := sentText(t, got[1]); !strings.Contains(message, want) { t.Errorf("message = %q, want it to contain %q", message, want) }
+			if message := sentText(t, got[2]); !strings.Contains(message, want) { t.Errorf("message = %q, want it to contain %q", message, want) }
 		}
 	})
 	t.Run("approve unavailable invitation", func(t *testing.T) {
@@ -1052,14 +1055,18 @@ func TestCallbackHandlerAdminStudentInviteApproveAndReject(t *testing.T) {
 	t.Run("reject invitation", func(t *testing.T) {
 		bot, calls := newTelegramTestBot(t)
 		const adminID int64 = 100
-		repo := &callbackFlowInviteRepositoryStub{invite: domain.StudentInvite{ID: 78, StudentName: "Charlie"}}
+		requesterID := int64(1200)
+		repo := &callbackFlowInviteRepositoryStub{invite: domain.StudentInvite{ID: 78, StudentName: "Charlie", RequesterTelegramID: &requesterID}}
 		inviteService := service.NewStudentInviteService(repo)
 		registerCallbackHandlerWithAllDependenciesForTest(bot, nil, nil, nil, inviteService, nil, nil, nil, callbackConfigForTest(), adminID)
 		if err := triggerCallbackForTest(t, bot, newCallbackUpdate(adminID, "Teacher", "student_invite_reject|78")); err != nil { t.Fatalf("CallbackHandler returned error: %v", err) }
 		if repo.rejectCalls != 1 || repo.gotInviteID != 78 { t.Errorf("RejectInvite calls=%d inviteID=%d, want 1 and 78", repo.rejectCalls, repo.gotInviteID) }
 		got := calls()
-		if len(got) != 2 { t.Fatalf("Telegram API calls = %d, want 2", len(got)) }
-		message := sentText(t, got[1])
+		if len(got) != 3 { t.Fatalf("Telegram API calls = %d, want 3 (callback answer, student notification, admin edit)", len(got)) }
+		if message := sentText(t, got[1]); !strings.Contains(message, "registration request was declined") {
+			t.Errorf("student notification = %q", message)
+		}
+		message := sentText(t, got[2])
 		if !strings.Contains(message, "Registration request rejected") || !strings.Contains(message, "Student name: Charlie") { t.Errorf("message = %q", message) }
 	})
 	t.Run("reject unavailable invitation", func(t *testing.T) {
