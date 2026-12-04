@@ -1282,3 +1282,81 @@ func TestHomeworkRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T
 		t.Fatalf("late 1-hour homework reminder = %+v", byHomework[homeworkLate1.ID])
 	}
 }
+
+
+func TestLessonRepositoryOneHourReminderUsesConsistentWindowThreshold(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	lessonRepo := postgres.NewLessonRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 46001, "Reminder Window Student")
+	now := time.Date(2027, time.August, 10, 10, 0, 0, 0, time.UTC)
+	lesson := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(62*time.Minute))
+
+	// The 24-hour marker is already set, but the 1-hour reminder is still due.
+	// At 62 minutes before the lesson the query classifies the reminder as "1h".
+	for _, recipient := range []domain.LessonReminderRecipient{
+		domain.LessonReminderStudent,
+		domain.LessonReminderTutor,
+	} {
+		if err := lessonRepo.MarkReminderSent(
+			ctx, lesson.ID, domain.LessonReminder24Hours, recipient, now,
+		); err != nil {
+			t.Fatalf("mark prior 24-hour reminder for %s: %v", recipient, err)
+		}
+	}
+
+	reminders, err := lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() at 62 minutes: %v", err)
+	}
+	var reminder *domain.LessonReminder
+	for i := range reminders {
+		if reminders[i].LessonID == lesson.ID {
+			reminder = &reminders[i]
+			break
+		}
+	}
+	if reminder == nil {
+		t.Fatal("expected one-hour reminder to be returned")
+	}
+	if reminder.Type != domain.LessonReminder1Hour {
+		t.Fatalf("reminder type = %q, want %q", reminder.Type, domain.LessonReminder1Hour)
+	}
+	if reminder.StudentSent || reminder.TutorSent {
+		t.Fatalf(
+			"one-hour reminder flags = student:%t tutor:%t, want false/false even though 24-hour reminders were sent",
+			reminder.StudentSent, reminder.TutorSent,
+		)
+	}
+
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson.ID, domain.LessonReminder1Hour, domain.LessonReminderStudent, now,
+	); err != nil {
+		t.Fatalf("mark one-hour student reminder: %v", err)
+	}
+	reminders, err = lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after student delivery: %v", err)
+	}
+	for _, item := range reminders {
+		if item.LessonID == lesson.ID && (!item.StudentSent || item.TutorSent) {
+			t.Fatalf("one-hour partial delivery flags = student:%t tutor:%t, want true/false",
+				item.StudentSent, item.TutorSent)
+		}
+	}
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson.ID, domain.LessonReminder1Hour, domain.LessonReminderTutor, now,
+	); err != nil {
+		t.Fatalf("mark one-hour tutor reminder: %v", err)
+	}
+	reminders, err = lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after both recipients: %v", err)
+	}
+	for _, item := range reminders {
+		if item.LessonID == lesson.ID {
+			t.Fatal("one-hour reminder should not be returned after both recipients were notified")
+		}
+	}
+}
