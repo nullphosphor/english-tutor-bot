@@ -28,7 +28,7 @@ func (r *HomeworkRepository) CreateHomework(
 	INSERT INTO public.homeworks (student_id, title,
 	description, due_at)
 	VALUES ($1, $2, $3, $4)
-	RETURNING id, student_id, version, title, description, due_at, created_at, status, submitted_at, reviewed_at;
+	RETURNING id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at;
 	`
 
 	row := r.pool.QueryRow(
@@ -47,6 +47,7 @@ func (r *HomeworkRepository) CreateHomework(
 		&homeworkDomain.Version,
 		&homeworkDomain.Title,
 		&homeworkDomain.Description,
+		&homeworkDomain.SubmissionText,
 		&homeworkDomain.DueAt,
 		&homeworkDomain.CreatedAt,
 		&homeworkDomain.Status,
@@ -65,7 +66,7 @@ func (r *HomeworkRepository) GetHomeworkByID(
 	homeworkID int64,
 ) (domain.Homework, error) {
 	query := `
-	SELECT id, student_id, version, title, description, due_at, created_at, status, submitted_at, reviewed_at
+	SELECT id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at
 	FROM public.homeworks
 	WHERE id=$1;
 	`
@@ -83,6 +84,7 @@ func (r *HomeworkRepository) GetHomeworkByID(
 		&homeworkDomain.Version,
 		&homeworkDomain.Title,
 		&homeworkDomain.Description,
+		&homeworkDomain.SubmissionText,
 		&homeworkDomain.DueAt,
 		&homeworkDomain.CreatedAt,
 		&homeworkDomain.Status,
@@ -107,7 +109,7 @@ func (r *HomeworkRepository) GetHomeworksByStudentID(
 	studentID int64,
 ) ([]domain.Homework, error) {
 	query := `
-	SELECT id, student_id, version, title, description, due_at, created_at, status, submitted_at, reviewed_at
+	SELECT id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at
 	FROM public.homeworks
 	WHERE student_id=$1
 	ORDER BY created_at DESC;
@@ -163,7 +165,7 @@ func (r *HomeworkRepository) UpdateHomework(
 		reminder_24h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_24h_student_sent_at END,
 		reminder_1h_student_sent_at = CASE WHEN due_at IS DISTINCT FROM $3 THEN NULL ELSE reminder_1h_student_sent_at END
 	WHERE id=$4 AND version=$5 AND status='pending'
-	RETURNING id, student_id, version, title, description, due_at, created_at, status, submitted_at, reviewed_at;
+	RETURNING id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at;
 	`
 
 	row := r.pool.QueryRow(
@@ -183,6 +185,7 @@ func (r *HomeworkRepository) UpdateHomework(
 		&homeworkDomain.Version,
 		&homeworkDomain.Title,
 		&homeworkDomain.Description,
+		&homeworkDomain.SubmissionText,
 		&homeworkDomain.DueAt,
 		&homeworkDomain.CreatedAt,
 		&homeworkDomain.Status,
@@ -236,18 +239,30 @@ func (r *HomeworkRepository) SubmitHomework(
 	ctx context.Context,
 	homeworkID, studentID, version int64,
 ) (domain.Homework, error) {
+	return r.SubmitHomeworkWithText(ctx, homeworkID, studentID, version, "")
+}
+
+func (r *HomeworkRepository) SubmitHomeworkWithText(
+	ctx context.Context,
+	homeworkID, studentID, version int64,
+	submissionText string,
+) (domain.Homework, error) {
 	query := `
 	UPDATE public.homeworks
-	SET status='submitted', submitted_at=CURRENT_TIMESTAMP, version=version+1
+	SET status='submitted',
+		submitted_at=CURRENT_TIMESTAMP,
+		submission_text=$4,
+		version=version+1
 	WHERE id=$1 AND student_id=$2 AND version=$3 AND status='pending'
-	RETURNING id, student_id, version, title, description, due_at, created_at, status, submitted_at, reviewed_at;
+	RETURNING id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at;
 	`
-	row := r.pool.QueryRow(ctx, query, homeworkID, studentID, version)
+	row := r.pool.QueryRow(ctx, query, homeworkID, studentID, version, submissionText)
 	var homework domain.Homework
 	err := row.Scan(
 		&homework.ID, &homework.StudentID, &homework.Version,
-		&homework.Title, &homework.Description, &homework.DueAt,
-		&homework.CreatedAt, &homework.Status, &homework.SubmittedAt, &homework.ReviewedAt,
+		&homework.Title, &homework.Description, &homework.SubmissionText,
+		&homework.DueAt, &homework.CreatedAt, &homework.Status,
+		&homework.SubmittedAt, &homework.ReviewedAt,
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -266,13 +281,13 @@ func (r *HomeworkRepository) ReviewHomework(
 	UPDATE public.homeworks
 	SET status='reviewed', reviewed_at=CURRENT_TIMESTAMP, version=version+1
 	WHERE id=$1 AND version=$2 AND status='submitted'
-	RETURNING id, student_id, version, title, description, due_at, created_at, status, submitted_at, reviewed_at;
+	RETURNING id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at;
 	`
 	row := r.pool.QueryRow(ctx, query, homeworkID, version)
 	var homework domain.Homework
 	err := row.Scan(
 		&homework.ID, &homework.StudentID, &homework.Version,
-		&homework.Title, &homework.Description, &homework.DueAt,
+		&homework.Title, &homework.Description, &homework.SubmissionText, &homework.DueAt,
 		&homework.CreatedAt, &homework.Status, &homework.SubmittedAt, &homework.ReviewedAt,
 	)
 	if err != nil {
