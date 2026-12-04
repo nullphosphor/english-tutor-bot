@@ -3,6 +3,10 @@ CREATE UNIQUE INDEX student_invites_one_pending_per_user_idx
 ON public.student_invites (requester_telegram_id)
 WHERE status = 'pending' AND requester_telegram_id IS NOT NULL;
 
+CREATE INDEX student_invites_pending_idx
+ON public.student_invites (requested_at ASC, id ASC)
+WHERE status = 'pending';
+
 CREATE INDEX lessons_datetime_idx
 ON public.lessons (date_time, id);
 
