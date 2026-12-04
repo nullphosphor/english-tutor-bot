@@ -74,6 +74,20 @@ func (r *homeworkRepositoryStub) SubmitHomework(_ context.Context, homeworkID, s
 	return r.homework, nil
 }
 
+func (r *homeworkRepositoryStub) SubmitHomeworkWithText(
+	ctx context.Context,
+	homeworkID, studentID, version int64,
+	submissionText string,
+) (domain.Homework, error) {
+	homework, err := r.SubmitHomework(ctx, homeworkID, studentID, version)
+	if err != nil {
+		return domain.Homework{}, err
+	}
+	homework.SubmissionText = submissionText
+	r.homework.SubmissionText = submissionText
+	return homework, nil
+}
+
 func (r *homeworkRepositoryStub) ReviewHomework(_ context.Context, homeworkID, version int64) (domain.Homework, error) {
 	r.reviewCalls++
 	r.lastHomeworkID, r.lastVersion = homeworkID, version
