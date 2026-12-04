@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
 	"github.com/nullphosphor/english-tutor-bot/internal/service"
@@ -15,8 +16,11 @@ type homeworkAnswerRepositoryStub struct {
 	homework domain.Homework
 	getErr error
 	submitErr error
+	reviewErr error
 	getCalls int
 	submitCalls int
+	reviewCalls int
+	gotFeedback string
 	gotHomeworkID int64
 	gotStudentID int64
 	gotVersion int64
@@ -59,7 +63,29 @@ func (s *homeworkAnswerRepositoryStub) SubmitHomeworkWithText(
 	return updated, nil
 }
 func (s *homeworkAnswerRepositoryStub) ReviewHomework(context.Context, int64, int64) (domain.Homework, error) {
-	return domain.Homework{}, domain.ErrConflict
+	return domain.Homework{}, domain.ErrConfunc (s *homeworkAnswerRepositoryStub) ReviewHomeworkWithFeedback(
+	_ context.Context,
+	homeworkID, version int64,
+	feedback string,
+) (domain.Homework, error) {
+	s.reviewCalls++
+	s.gotFeedback = feedback
+	if s.reviewErr != nil {
+		return domain.Homework{}, s.reviewErr
+	}
+	if s.homework.ID != homeworkID || s.homework.Version != version ||
+		s.homework.Status != domain.HomeworkStatusSubmitted {
+		return domain.Homework{}, domain.ErrConflict
+	}
+	s.homework.Status = domain.HomeworkStatusReviewed
+	s.homework.ReviewFeedback = feedback
+	s.homework.Version++
+	now := time.Now()
+	s.homework.ReviewedAt = &now
+	return s.homework, nil
+}
+
+flict
 }
 func (s *homeworkAnswerRepositoryStub) UpdateHomework(context.Context, domain.Homework) (domain.Homework, error) {
 	return domain.Homework{}, domain.ErrConflict
@@ -217,4 +243,78 @@ func TestSubmitHomeworkAnswerHandlerLifecycleAndValidation(t *testing.T) {
 			t.Fatalf("response = %q", sentText(t, calls()[0]))
 		}
 	})
+}
+
+
+func TestReviewHomeworkHandlerSavesAndSendsFeedback(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	const adminID int64 = 9200
+	const studentID int64 = 42
+	repository := &homeworkAnswerRepositoryStub{
+		homework: domain.Homework{
+			ID: 7, StudentID: studentID, Version: 3,
+			Title: "Unit 4", Status: domain.HomeworkStatusSubmitted,
+		},
+	}
+	studentService := service.NewStudentService(startStudentRepositoryStub{
+		student: domain.Student{ID: studentID, TelegramID: 4200, Name: "Alex", IsActive: true},
+	})
+	bot.ReviewHomeworkHandler(context.Background(), studentService, service.NewHomeworkService(repository), adminID)
+
+	const feedback = "Great work. Review exercise three once more."
+	err := bot.Trigger(
+		"/review_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(
+			adminID,
+			"/review_homework 7 "+feedback,
+			"7 "+feedback,
+		)),
+	)
+	if err != nil {
+		t.Fatalf("trigger /review_homework: %v", err)
+	}
+	if repository.reviewCalls != 1 || repository.gotFeedback != feedback {
+		t.Fatalf("review calls = %d, feedback = %q", repository.reviewCalls, repository.gotFeedback)
+	}
+	if repository.homework.Status != domain.HomeworkStatusReviewed ||
+		repository.homework.ReviewFeedback != feedback {
+		t.Fatalf("reviewed homework = %+v", repository.homework)
+	}
+
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want student notification and tutor response", len(got))
+	}
+	if message := sentText(t, got[0]); !strings.Contains(message, feedback) || !strings.Contains(message, "Unit 4") {
+		t.Errorf("student feedback notification = %q", message)
+	}
+	if message := sentText(t, got[1]); !strings.Contains(message, "feedback has been saved") {
+		t.Errorf("tutor response = %q", message)
+	}
+}
+
+func TestReviewHomeworkHandlerRejectsNonTutor(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	repository := &homeworkAnswerRepositoryStub{
+		homework: domain.Homework{ID: 7, StudentID: 42, Version: 1, Status: domain.HomeworkStatusSubmitted},
+	}
+	bot.ReviewHomeworkHandler(
+		context.Background(),
+		service.NewStudentService(startStudentRepositoryStub{}),
+		service.NewHomeworkService(repository),
+		commandHandlerAdminID,
+	)
+	err := bot.Trigger(
+		"/review_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID+1, "/review_homework 7 feedback", "7 feedback")),
+	)
+	if err != nil {
+		t.Fatalf("trigger unauthorized /review_homework: %v", err)
+	}
+	if repository.reviewCalls != 0 {
+		t.Fatal("unauthorized user must not be able to review homework")
+	}
+	if message := sentText(t, calls()[0]); !strings.Contains(message, "aren't authorized") {
+		t.Fatalf("unauthorized response = %q", message)
+	}
 }
