@@ -489,12 +489,12 @@ func (r *LessonRepository) MarkReminderFailed(
 				lesson_id, reminder_type, recipient, attempts,
 				next_attempt_at, last_error, updated_at
 			)
-			VALUES ($1, $2, $3, 1, $4 + INTERVAL '1 minute', LEFT($5, 2000), $4)
+			VALUES ($1, $2, $3, 1, $4::timestamptz + INTERVAL '1 minute', LEFT($5, 2000), $4)
 			ON CONFLICT (lesson_id, reminder_type, recipient) DO UPDATE
 			SET attempts = lesson_reminder_retries.attempts + 1,
 				next_attempt_at = CASE
 					WHEN lesson_reminder_retries.attempts + 1 >= 8 THEN lesson_reminder_retries.next_attempt_at
-					ELSE $4 + make_interval(secs => LEAST(
+					ELSE $4::timestamptz + make_interval(secs => LEAST(
 						3600.0,
 						60.0 * POWER(2.0, lesson_reminder_retries.attempts::double precision)
 					))
