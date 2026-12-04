@@ -149,12 +149,11 @@ func buildStudentHomeworkMessageAtPage(
 	for _, hw := range current {
 		messages = append(messages, buildHomeworkDetails(cfg, hw))
 		if hw.Status == "" || hw.Status == domain.HomeworkStatusPending {
-			rows = append(rows, menu.Row(menu.Data(
-				"Mark as completed",
-				"homework_submit",
-				strconv.FormatInt(hw.ID, 10),
-				strconv.FormatInt(hw.Version, 10),
-			)))
+			homeworkID := strconv.FormatInt(hw.ID, 10)
+			rows = append(rows, menu.Row(
+				menu.Data("Write answer", "homework_submit_text", homeworkID),
+				menu.Data("Mark completed", "homework_submit", homeworkID, strconv.FormatInt(hw.Version, 10)),
+			))
 		}
 	}
 	rows = append(rows, addHomeworkPageNavigation(menu, page, len(pages), "homework_page")...)
