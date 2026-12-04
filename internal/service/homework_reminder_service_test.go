@@ -1,0 +1,93 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/nullphosphor/english-tutor-bot/internal/domain"
+)
+
+type homeworkReminderRepositoryStub struct {
+	reminders []domain.HomeworkReminder
+	getErr error
+	markErr error
+	getCalls int
+	markCalls int
+	homeworkID int64
+	kind domain.HomeworkReminderType
+	sentAt time.Time
+}
+
+func (s *homeworkReminderRepositoryStub) GetDueHomeworkReminders(_ context.Context, _ time.Time) ([]domain.HomeworkReminder, error) {
+	s.getCalls++
+	return s.reminders, s.getErr
+}
+
+func (s *homeworkReminderRepositoryStub) MarkHomeworkReminderSent(_ context.Context, homeworkID int64, kind domain.HomeworkReminderType, sentAt time.Time) error {
+	s.markCalls++
+	s.homeworkID, s.kind, s.sentAt = homeworkID, kind, sentAt
+	return s.markErr
+}
+
+func TestHomeworkReminderServiceGetDueReminders(t *testing.T) {
+	now := time.Date(2027, time.January, 10, 10, 0, 0, 0, time.UTC)
+	want := []domain.HomeworkReminder{{HomeworkID: 7, Type: domain.HomeworkReminder1Hour}}
+	repository := &homeworkReminderRepositoryStub{reminders: want}
+	reminderService := NewHomeworkReminderService(repository)
+
+	got, err := reminderService.GetDueReminders(context.Background(), now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() error = %v", err)
+	}
+	if len(got) != 1 || got[0].HomeworkID != want[0].HomeworkID {
+		t.Fatalf("GetDueReminders() = %#v, want %#v", got, want)
+	}
+	if repository.getCalls != 1 {
+		t.Fatalf("repository calls = %d, want 1", repository.getCalls)
+	}
+}
+
+func TestHomeworkReminderServiceValidatesAndPropagatesErrors(t *testing.T) {
+	repository := &homeworkReminderRepositoryStub{getErr: errors.New("database unavailable")}
+	reminderService := NewHomeworkReminderService(repository)
+
+	if _, err := reminderService.GetDueReminders(context.Background(), time.Time{}); !errors.Is(err, domain.ErrInvalidArgument) {
+		t.Fatalf("zero time error = %v, want %v", err, domain.ErrInvalidArgument)
+	}
+	if repository.getCalls != 0 {
+		t.Fatal("repository called with invalid time")
+	}
+	if _, err := reminderService.GetDueReminders(context.Background(), time.Now()); !errors.Is(err, repository.getErr) {
+		t.Fatalf("repository error = %v, want %v", err, repository.getErr)
+	}
+}
+
+func TestHomeworkReminderServiceMarkReminderSent(t *testing.T) {
+	now := time.Now()
+	repository := &homeworkReminderRepositoryStub{}
+	reminderService := NewHomeworkReminderService(repository)
+
+	if err := reminderService.MarkReminderSent(context.Background(), 7, domain.HomeworkReminder1Hour, now); err != nil {
+		t.Fatalf("MarkReminderSent() error = %v", err)
+	}
+	if repository.markCalls != 1 || repository.homeworkID != 7 ||
+		repository.kind != domain.HomeworkReminder1Hour || !repository.sentAt.Equal(now) {
+		t.Fatalf("unexpected repository call: %+v", repository)
+	}
+
+	for _, test := range []struct {
+		homeworkID int64
+		kind domain.HomeworkReminderType
+		sentAt time.Time
+	}{
+		{homeworkID: 0, kind: domain.HomeworkReminder1Hour, sentAt: now},
+		{homeworkID: 7, kind: "unexpected", sentAt: now},
+		{homeworkID: 7, kind: domain.HomeworkReminder24Hours},
+	} {
+		if err := reminderService.MarkReminderSent(context.Background(), test.homeworkID, test.kind, test.sentAt); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("MarkReminderSent(%d, %q) error = %v, want %v", test.homeworkID, test.kind, err, domain.ErrInvalidArgument)
+		}
+	}
+}
