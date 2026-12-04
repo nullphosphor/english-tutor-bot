@@ -115,7 +115,7 @@ func (r *HomeworkRepository) GetHomeworksByStudentID(
 	SELECT id, student_id, version, title, description, submission_text, due_at, created_at, status, submitted_at, reviewed_at, review_feedback
 	FROM public.homeworks
 	WHERE student_id=$1
-	ORDER BY created_at DESC;
+	ORDER BY created_at DESC, id DESC;
 	`
 
 	rows, err := r.pool.Query(
@@ -561,4 +561,35 @@ func (r *HomeworkRepository) MarkHomeworkReminderSent(
 		return fmt.Errorf("clear homework reminder retry state: %w", err)
 	}
 	return nil
+}
+
+
+// GetTutorHomeworkStats aggregates homework counters in PostgreSQL instead of
+// issuing one query per active student.
+func (r *HomeworkRepository) GetTutorHomeworkStats(
+	ctx context.Context,
+	now time.Time,
+) (domain.HomeworkStats, error) {
+	const query = `
+		SELECT
+			COUNT(*) FILTER (WHERE h.status = 'pending'),
+			COUNT(*) FILTER (WHERE h.status = 'submitted'),
+			COUNT(*) FILTER (WHERE h.status = 'reviewed'),
+			COUNT(*) FILTER (
+				WHERE h.status = 'pending' AND h.due_at IS NOT NULL AND h.due_at < $1
+			)
+		FROM public.homeworks h
+		JOIN public.students s ON s.id = h.student_id
+		WHERE s.is_active = TRUE;
+	`
+	var stats domain.HomeworkStats
+	if err := r.pool.QueryRow(ctx, query, now).Scan(
+		&stats.Pending,
+		&stats.Submitted,
+		&stats.Reviewed,
+		&stats.Overdue,
+	); err != nil {
+		return domain.HomeworkStats{}, fmt.Errorf("query tutor homework statistics: %w", err)
+	}
+	return stats, nil
 }
