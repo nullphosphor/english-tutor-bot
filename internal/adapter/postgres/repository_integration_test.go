@@ -917,3 +917,63 @@ func TestLessonRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) 
 		t.Fatalf("GetDueReminders() after all deliveries = %+v, want no pending reminders", reminders)
 	}
 }
+
+
+func TestLessonRepositoryRescheduleIsOptimisticAndResetsReminders(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	lessonRepo := postgres.NewLessonRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 24001, "Reschedule Student")
+	now := time.Date(2027, time.May, 5, 10, 0, 0, 0, time.UTC)
+
+	original := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(24*time.Hour))
+	conflicting := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(36*time.Hour))
+
+	for _, recipient := range []domain.LessonReminderRecipient{
+		domain.LessonReminderStudent,
+		domain.LessonReminderTutor,
+	} {
+		if err := lessonRepo.MarkReminderSent(
+			ctx, original.ID, domain.LessonReminder24Hours, recipient, now,
+		); err != nil {
+			t.Fatalf("mark original reminder for %s: %v", recipient, err)
+		}
+	}
+
+	original.DateTime = now.Add(48 * time.Hour)
+	updated, err := lessonRepo.RescheduleLesson(ctx, original)
+	if err != nil {
+		t.Fatalf("RescheduleLesson() error = %v", err)
+	}
+	if !updated.DateTime.Equal(original.DateTime) || updated.Version != original.Version+1 {
+		t.Fatalf("rescheduled lesson = %+v, want date %v and version %d", updated, original.DateTime, original.Version+1)
+	}
+
+	reminders, err := lessonRepo.GetDueReminders(ctx, now.Add(24*time.Hour))
+	if err != nil {
+		t.Fatalf("GetDueReminders() after reschedule error = %v", err)
+	}
+	var resetReminder *domain.LessonReminder
+	for i := range reminders {
+		if reminders[i].LessonID == original.ID {
+			resetReminder = &reminders[i]
+			break
+		}
+	}
+	if resetReminder == nil || resetReminder.StudentSent || resetReminder.TutorSent {
+		t.Fatalf("rescheduled reminder flags were not reset: %+v", resetReminder)
+	}
+
+	original.DateTime = conflicting.DateTime
+	if _, err := lessonRepo.RescheduleLesson(ctx, original); !errors.Is(err, domain.ErrDuplicateLesson) {
+		t.Fatalf("reschedule to existing slot error = %v, want %v", err, domain.ErrDuplicateLesson)
+	}
+
+	stale := original
+	stale.Version--
+	stale.DateTime = now.Add(72 * time.Hour)
+	if _, err := lessonRepo.RescheduleLesson(ctx, stale); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("reschedule with stale version error = %v, want %v", err, domain.ErrConflict)
+	}
+}
