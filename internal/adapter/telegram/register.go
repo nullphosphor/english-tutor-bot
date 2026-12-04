@@ -72,6 +72,7 @@ func (b *Bot) RegisterHandlers(
 	)
 
 	b.RenameStudentHandler(ctx, studentService, adminTelegramID)
+	b.SubmitHomeworkAnswerHandler(ctx, studentService, homeworkService, adminTelegramID)
 	b.TutorStatsHandler(
 		ctx, studentService, lessonService, studentInviteService, homeworkService, cfg, adminTelegramID,
 	)
