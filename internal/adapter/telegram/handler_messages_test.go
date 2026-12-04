@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -215,5 +216,67 @@ func TestBuildAdminHomeworkEditMenu(t *testing.T) {
 	}
 	if menu == nil {
 		t.Fatal("buildAdminHomeworkEditMenu() returned a nil menu")
+	}
+}
+
+
+func TestHomeworkViewsPaginateLongListsWithinTelegramLimit(t *testing.T) {
+	cfg := testTelegramConfig()
+	description := strings.Repeat("A", 3500)
+	homeworks := []domain.Homework{
+		{ID: 1, StudentID: 42, Version: 1, Title: "Unit 1", Description: description, Status: domain.HomeworkStatusPending},
+		{ID: 2, StudentID: 42, Version: 1, Title: "Unit 2", Description: description, Status: domain.HomeworkStatusPending},
+		{ID: 3, StudentID: 42, Version: 1, Title: "Unit 3", Description: description, Status: domain.HomeworkStatusPending},
+	}
+
+	studentMessage, studentMenu := buildStudentHomeworkPage(cfg, homeworks, 1, "Back", "main_menu")
+	if !strings.Contains(studentMessage, "page 1 of 3") || !strings.Contains(studentMessage, "Title: Unit 1") {
+		t.Fatalf("student page 1 = %q, want first assignment and page 1 of 3", studentMessage[:min(len(studentMessage), 120)])
+	}
+	if strings.Contains(studentMessage, "Title: Unit 2") {
+		t.Error("student page 1 unexpectedly contains the second assignment")
+	}
+	if got := telegramTextLength(studentMessage); got > 4096 {
+		t.Errorf("student page length = %d, want <= 4096 UTF-16 units", got)
+	}
+	studentMarkup, err := json.Marshal(studentMenu)
+	if err != nil {
+		t.Fatalf("marshal student keyboard: %v", err)
+	}
+	if !strings.Contains(string(studentMarkup), "homework_page|2") {
+		t.Errorf("student keyboard = %s, want next-page callback", studentMarkup)
+	}
+	if !strings.Contains(string(studentMarkup), "homework_submit|1|1") {
+		t.Errorf("student keyboard = %s, want assignment submission callback", studentMarkup)
+	}
+
+	adminMessage, adminMenu := buildAdminStudentHomeworkPage(cfg, homeworks, 2)
+	if !strings.Contains(adminMessage, "page 2 of 3") || !strings.Contains(adminMessage, "Title: Unit 2") {
+		t.Fatalf("admin page 2 = %q, want second assignment and page 2 of 3", adminMessage[:min(len(adminMessage), 120)])
+	}
+	if got := telegramTextLength(adminMessage); got > 4096 {
+		t.Errorf("admin page length = %d, want <= 4096 UTF-16 units", got)
+	}
+	adminMarkup, err := json.Marshal(adminMenu)
+	if err != nil {
+		t.Fatalf("marshal admin keyboard: %v", err)
+	}
+	if !strings.Contains(string(adminMarkup), "admin_homework_page|42|1") ||
+		!strings.Contains(string(adminMarkup), "admin_homework_page|42|3") {
+		t.Errorf("admin keyboard = %s, want previous and next page callbacks", adminMarkup)
+	}
+	if !strings.Contains(string(adminMarkup), "homework_edit|2|42|1") {
+		t.Errorf("admin keyboard = %s, want homework edit callback", adminMarkup)
+	}
+}
+
+func TestHomeworkViewClampsOutOfRangePage(t *testing.T) {
+	homeworks := []domain.Homework{{
+		ID: 7, StudentID: 42, Version: 1, Title: "Unit 7",
+		Description: "Complete the seventh unit", Status: domain.HomeworkStatusPending,
+	}}
+	message, _ := buildStudentHomeworkPage(testTelegramConfig(), homeworks, 999, "Back", "main_menu")
+	if strings.Contains(message, "page ") || !strings.Contains(message, "Title: Unit 7") {
+		t.Errorf("out-of-range page should safely fall back to the available page: %q", message)
 	}
 }
