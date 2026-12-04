@@ -5,10 +5,16 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/config"
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
 	tele "gopkg.in/telebot.v4"
+)
+
+const (
+	homeworkPageMaxRunes = 3800
+	homeworkPageMaxItems = 8
 )
 
 func homeworkStatusLabel(status domain.HomeworkStatus) string {
@@ -56,9 +62,79 @@ func buildHomeworkDetails(cfg config.Config, hw domain.Homework) string {
 	return builder.String()
 }
 
+func splitHomeworkPages(cfg config.Config, homework []domain.Homework) [][]domain.Homework {
+	const header = "Here are your homework assignments\n\n"
+	pages := make([][]domain.Homework, 0, (len(homework)+homeworkPageMaxItems-1)/homeworkPageMaxItems)
+	var current []domain.Homework
+	currentRunes := utf8.RuneCountInString(header)
+
+	for _, hw := range homework {
+		detailsRunes := utf8.RuneCountInString(buildHomeworkDetails(cfg, hw))
+		separatorRunes := 0
+		if len(current) > 0 {
+			separatorRunes = 2
+		}
+		if len(current) > 0 && (len(current) >= homeworkPageMaxItems ||
+			currentRunes+separatorRunes+detailsRunes > homeworkPageMaxRunes) {
+			pages = append(pages, current)
+			current = nil
+			currentRunes = utf8.RuneCountInString(header)
+			separatorRunes = 0
+		}
+
+		current = append(current, hw)
+		currentRunes += separatorRunes + detailsRunes
+	}
+	if len(current) > 0 {
+		pages = append(pages, current)
+	}
+	return pages
+}
+
+func normalizeHomeworkPage(page, pageCount int) int {
+	if page < 0 || page >= pageCount {
+		return 0
+	}
+	return page
+}
+
+func addHomeworkPageNavigation(
+	menu *tele.ReplyMarkup,
+	page, pageCount int,
+	callback string,
+	extra ...string,
+) []tele.Row {
+	if pageCount <= 1 {
+		return nil
+	}
+
+	var buttons []tele.Btn
+	if page > 0 {
+		args := append(append([]string(nil), extra...), strconv.Itoa(page-1))
+		buttons = append(buttons, menu.Data("← Previous", callback, args...))
+	}
+	if page+1 < pageCount {
+		args := append(append([]string(nil), extra...), strconv.Itoa(page+1))
+		buttons = append(buttons, menu.Data("Next →", callback, args...))
+	}
+	if len(buttons) == 0 {
+		return nil
+	}
+	return []tele.Row{menu.Row(buttons...)}
+}
+
 func buildStudentHomeworkMessage(
 	cfg config.Config,
 	homework []domain.Homework,
+	backButtonText, backCallback string,
+) (string, *tele.ReplyMarkup) {
+	return buildStudentHomeworkMessageAtPage(cfg, homework, 0, backButtonText, backCallback)
+}
+
+func buildStudentHomeworkMessageAtPage(
+	cfg config.Config,
+	homework []domain.Homework,
+	page int,
 	backButtonText, backCallback string,
 ) (string, *tele.ReplyMarkup) {
 	menu := &tele.ReplyMarkup{}
@@ -67,9 +143,12 @@ func buildStudentHomeworkMessage(
 		return "You don't have any homework yet.", menu
 	}
 
-	messages := make([]string, 0, len(homework))
-	rows := make([]tele.Row, 0, len(homework)+1)
-	for _, hw := range homework {
+	pages := splitHomeworkPages(cfg, homework)
+	page = normalizeHomeworkPage(page, len(pages))
+	current := pages[page]
+	messages := make([]string, 0, len(current))
+	rows := make([]tele.Row, 0, len(current)+2)
+	for _, hw := range current {
 		messages = append(messages, buildHomeworkDetails(cfg, hw))
 		if hw.Status == "" || hw.Status == domain.HomeworkStatusPending {
 			rows = append(rows, menu.Row(menu.Data(
@@ -80,6 +159,7 @@ func buildStudentHomeworkMessage(
 			)))
 		}
 	}
+	rows = append(rows, addHomeworkPageNavigation(menu, page, len(pages), "homework_page")...)
 	rows = append(rows, menu.Row(menu.Data(backButtonText, backCallback)))
 	menu.Inline(rows...)
 
@@ -90,6 +170,14 @@ func buildAdminStudentHomeworkMessage(
 	cfg config.Config,
 	homework []domain.Homework,
 ) (string, *tele.ReplyMarkup) {
+	return buildAdminStudentHomeworkMessageAtPage(cfg, homework, 0)
+}
+
+func buildAdminStudentHomeworkMessageAtPage(
+	cfg config.Config,
+	homework []domain.Homework,
+	page int,
+) (string, *tele.ReplyMarkup) {
 	menu := &tele.ReplyMarkup{}
 	backButton := menu.Data("Back to students", "manage_homework")
 	if len(homework) == 0 {
@@ -97,9 +185,12 @@ func buildAdminStudentHomeworkMessage(
 		return "This student doesn't have any homework yet.", menu
 	}
 
-	messages := make([]string, 0, len(homework))
-	rows := make([]tele.Row, 0, len(homework)+1)
-	for _, hw := range homework {
+	pages := splitHomeworkPages(cfg, homework)
+	page = normalizeHomeworkPage(page, len(pages))
+	current := pages[page]
+	messages := make([]string, 0, len(current))
+	rows := make([]tele.Row, 0, len(current)+2)
+	for _, hw := range current {
 		messages = append(messages, buildHomeworkDetails(cfg, hw))
 
 		id := strconv.FormatInt(hw.ID, 10)
@@ -117,6 +208,10 @@ func buildAdminStudentHomeworkMessage(
 			)))
 		}
 	}
+	rows = append(rows, addHomeworkPageNavigation(
+		menu, page, len(pages), "admin_homework_page",
+		strconv.FormatInt(current[0].StudentID, 10),
+	)...)
 	rows = append(rows, menu.Row(backButton))
 	menu.Inline(rows...)
 
