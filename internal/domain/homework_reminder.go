@@ -2,6 +2,13 @@ package domain
 
 import "time"
 
+type HomeworkReminderRecipient string
+
+const (
+	HomeworkReminderStudent HomeworkReminderRecipient = "student"
+	HomeworkReminderTutor   HomeworkReminderRecipient = "tutor"
+)
+
 type HomeworkReminderType string
 
 const (
