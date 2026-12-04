@@ -365,17 +365,29 @@ func (r *LessonRepository) GetDueReminders(
 			CASE
 				WHEN l.date_time <= $1 + INTERVAL '1 hour' THEN '1h'
 				ELSE '24h'
-			END AS reminder_type
+			END AS reminder_type,
+			CASE
+				WHEN l.date_time <= $1 + INTERVAL '1 hour'
+					THEN l.reminder_1h_student_sent_at IS NOT NULL
+				ELSE l.reminder_24h_student_sent_at IS NOT NULL
+			END AS student_sent,
+			CASE
+				WHEN l.date_time <= $1 + INTERVAL '1 hour'
+					THEN l.reminder_1h_tutor_sent_at IS NOT NULL
+				ELSE l.reminder_24h_tutor_sent_at IS NOT NULL
+			END AS tutor_sent
 		FROM public.lessons l
 		JOIN public.students s ON s.id = l.student_id
 		WHERE s.is_active = TRUE
 			AND l.status = 'scheduled'
 			AND (
-				(l.reminder_24h_sent_at IS NULL
+				(l.reminder_24h_student_sent_at IS NULL
+					OR l.reminder_24h_tutor_sent_at IS NULL)
 					AND l.date_time > $1 + INTERVAL '1 hour'
-					AND l.date_time <= $1 + INTERVAL '24 hours')
+					AND l.date_time <= $1 + INTERVAL '24 hours'
 				OR
-				(l.reminder_1h_sent_at IS NULL
+				((l.reminder_1h_student_sent_at IS NULL
+					OR l.reminder_1h_tutor_sent_at IS NULL)
 					AND l.date_time > $1
 					AND l.date_time <= $1 + INTERVAL '1 hour')
 			)
@@ -400,6 +412,8 @@ func (r *LessonRepository) GetDueReminders(
 			&reminder.Platform,
 			&reminder.URL,
 			&reminder.Type,
+			&reminder.StudentSent,
+			&reminder.TutorSent,
 		); err != nil {
 			return nil, fmt.Errorf("scan due lesson reminder: %w", err)
 		}
@@ -415,21 +429,34 @@ func (r *LessonRepository) MarkReminderSent(
 	ctx context.Context,
 	lessonID int64,
 	reminderType domain.LessonReminderType,
+	recipient domain.LessonReminderRecipient,
 	sentAt time.Time,
 ) error {
 	var query string
-	switch reminderType {
-	case domain.LessonReminder24Hours:
+	switch {
+	case reminderType == domain.LessonReminder24Hours && recipient == domain.LessonReminderStudent:
 		query = `
 			UPDATE public.lessons
-			SET reminder_24h_sent_at = $1
-			WHERE id = $2 AND status = 'scheduled' AND reminder_24h_sent_at IS NULL;
+			SET reminder_24h_student_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_24h_student_sent_at IS NULL;
 		`
-	case domain.LessonReminder1Hour:
+	case reminderType == domain.LessonReminder24Hours && recipient == domain.LessonReminderTutor:
 		query = `
 			UPDATE public.lessons
-			SET reminder_1h_sent_at = $1
-			WHERE id = $2 AND status = 'scheduled' AND reminder_1h_sent_at IS NULL;
+			SET reminder_24h_tutor_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_24h_tutor_sent_at IS NULL;
+		`
+	case reminderType == domain.LessonReminder1Hour && recipient == domain.LessonReminderStudent:
+		query = `
+			UPDATE public.lessons
+			SET reminder_1h_student_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_1h_student_sent_at IS NULL;
+		`
+	case reminderType == domain.LessonReminder1Hour && recipient == domain.LessonReminderTutor:
+		query = `
+			UPDATE public.lessons
+			SET reminder_1h_tutor_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_1h_tutor_sent_at IS NULL;
 		`
 	default:
 		return domain.ErrInvalidArgument
@@ -444,4 +471,3 @@ func (r *LessonRepository) MarkReminderSent(
 	}
 	return nil
 }
-
