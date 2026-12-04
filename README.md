@@ -343,8 +343,28 @@ make migrate-create name=your_migration_name
 | `make rollback` | Roll back one migration and stop the bot first. |
 | `make test` | Run Go tests. |
 | `make check` | Run tests, `go vet`, and build. |
+| `make db-backup` | Create a compressed PostgreSQL backup in `backups/`. |
+| `make db-restore BACKUP_FILE=...` | Restore a backup after an explicit destructive confirmation. |
 
 `make down` stops containers; it does not roll back database migrations. Use `make migrate-down` for a schema rollback. A migration rollback does not revert Go code. After rolling back, run a compatible application version.
+
+## Database Backups
+
+Create a compressed PostgreSQL backup on the host:
+
+```bash
+make db-backup
+```
+
+Backup files are written to `backups/` and are excluded from Git. Copy them to storage outside the VPS as well; a backup on the same server does not protect against server or disk loss.
+
+Restore a backup:
+
+```bash
+make db-restore BACKUP_FILE=backups/your-backup.dump
+```
+
+**Warning:** restoring replaces database objects and data from the selected backup. The command stops the bot, asks for the explicit word `restore`, restores the archive, and starts the bot again. Verify backups periodically by restoring one into a separate test environment.
 
 ## Testing
 
