@@ -1099,8 +1099,8 @@ func TestSubmitHomeworkAnswerHandler(t *testing.T) {
 
 	answer := "I went to school yesterday."
 	err := bot.Trigger(
-		"/submit_answer",
-		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_answer 77 "+answer, "77 "+answer)),
+		"/submit_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_homework 77 "+answer, "77 "+answer)),
 	)
 	if err != nil {
 		t.Fatalf("submit answer command returned error: %v", err)
@@ -1134,8 +1134,8 @@ func TestSubmitHomeworkAnswerHandlerRejectsAnotherStudentsHomework(t *testing.T)
 	)
 
 	err := bot.Trigger(
-		"/submit_answer",
-		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_answer 77 My answer", "77 My answer")),
+		"/submit_homework",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(studentTelegramID, "/submit_homework 77 My answer", "77 My answer")),
 	)
 	if err != nil {
 		t.Fatalf("submit answer command returned error: %v", err)
@@ -1188,7 +1188,7 @@ func TestHelpHandlerShowsStudentCommands(t *testing.T) {
 		t.Fatalf("Telegram API calls = %d, want 1", len(got))
 	}
 	message := sentText(t, got[0])
-	for _, want := range []string{"/start", "/submit_answer", "My progress"} {
+	for _, want := range []string{"/start", "/submit_homework", "My progress"} {
 		if !strings.Contains(message, want) {
 			t.Errorf("help message = %q, want it to contain %q", message, want)
 		}
