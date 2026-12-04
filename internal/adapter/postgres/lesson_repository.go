@@ -383,12 +383,12 @@ func (r *LessonRepository) GetDueReminders(
 			AND (
 				(l.reminder_24h_student_sent_at IS NULL
 					OR l.reminder_24h_tutor_sent_at IS NULL)
-					AND l.date_time > $1::timestamptz + INTERVAL '23 hours 55 minutes'
-					AND l.date_time <= $1::timestamptz + INTERVAL '24 hours 5 minutes'
+					AND l.date_time > $1::timestamptz + INTERVAL '65 minutes'
+					AND l.date_time <= $1::timestamptz + INTERVAL '24 hours'
 				OR
 				((l.reminder_1h_student_sent_at IS NULL
 					OR l.reminder_1h_tutor_sent_at IS NULL)
-					AND l.date_time > $1::timestamptz + INTERVAL '55 minutes'
+					AND l.date_time > $1::timestamptz
 					AND l.date_time <= $1::timestamptz + INTERVAL '65 minutes')
 			)
 		ORDER BY l.date_time ASC, l.id ASC;
