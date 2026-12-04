@@ -166,7 +166,7 @@ func buildStudentLessonsMessageAtPage(
 	menu := &tele.ReplyMarkup{}
 	if len(lessons) == 0 {
 		menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
-		return fmt.Sprintf("My lessons\n\nTotal lessons: %d\n\nYou don't have any upcoming lessons", count), menu
+		return fmt.Sprintf("My lessons\n\nTotal lessons: %d\n\nUpcoming lessons\n\nYou don't have any upcoming lessons", count), menu
 	}
 
 	pages := splitStudentLessonPages(lessons, cfg)
