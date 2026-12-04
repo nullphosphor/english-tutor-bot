@@ -327,3 +327,59 @@ func TestStudentNameButtonLabelIsBounded(t *testing.T) {
 		t.Fatalf("student button label has %d runes, want at most 32", utf8.RuneCountInString(got))
 	}
 }
+
+func TestLessonSchedulePagesStayWithinTelegramLimit(t *testing.T) {
+	lessons := make([]domain.Lesson, 8)
+	for i := range lessons {
+		lessons[i] = domain.Lesson{
+			ID:        int64(i + 1),
+			StudentID: int64(100 + i),
+			DateTime:  time.Date(2027, time.June, 1, 10+i, 0, 0, 0, time.UTC),
+			Platform:  "Zoom",
+			URL:       "https://zoom.us/" + strings.Repeat("x", 1800),
+			Status:    domain.LessonStatusScheduled,
+		}
+	}
+
+	pages := splitLessonPages(lessons, testTelegramConfig())
+	if len(pages) < 2 {
+		t.Fatalf("splitLessonPages() returned %d pages, want multiple", len(pages))
+	}
+	for page := range pages {
+		message, menu := buildLessonsMessageAtPage(
+			lessons, testTelegramConfig(), page,
+			"Upcoming lessons:", "No lessons", "week_lessons_page",
+		)
+		if got := utf8.RuneCountInString(message); got > 4096 {
+			t.Errorf("lesson page %d has %d runes, Telegram limit is 4096", page, got)
+		}
+		if menu == nil {
+			t.Errorf("lesson page %d returned a nil menu", page)
+		}
+	}
+}
+
+func TestStudentUpcomingLessonPagesStayWithinTelegramLimit(t *testing.T) {
+	lessons := make([]domain.Lesson, 8)
+	for i := range lessons {
+		lessons[i] = domain.Lesson{
+			ID:        int64(i + 1),
+			StudentID: 42,
+			DateTime:  time.Date(2027, time.June, 1, 10+i, 0, 0, 0, time.UTC),
+			Platform:  "Zoom",
+			URL:       "https://zoom.us/" + strings.Repeat("x", 1800),
+			Status:    domain.LessonStatusScheduled,
+		}
+	}
+
+	message, menu := buildStudentLessonsMessageAtPage(12, lessons, testTelegramConfig(), 1)
+	if got := utf8.RuneCountInString(message); got > 4096 {
+		t.Fatalf("student lesson page has %d runes, Telegram limit is 4096", got)
+	}
+	if !strings.Contains(message, "page 2/") || !strings.Contains(message, "https://zoom.us/") {
+		t.Fatalf("unexpected student lesson page: %q", message)
+	}
+	if menu == nil {
+		t.Fatal("student lesson page returned a nil menu")
+	}
+}
