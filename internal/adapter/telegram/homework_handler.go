@@ -47,7 +47,8 @@ func homeworkDeadlineLabel(cfg config.Config, value *time.Time) string {
 func buildHomeworkDetails(cfg config.Config, hw domain.Homework) string {
 	var builder strings.Builder
 	fmt.Fprintf(&builder,
-		"Title: %s\nDescription: %s\nDeadline: %s\nStatus: %s",
+		"Homework ID: %d\nTitle: %s\nDescription: %s\nDeadline: %s\nStatus: %s",
+		hw.ID,
 		hw.Title,
 		hw.Description,
 		homeworkDeadlineLabel(cfg, hw.DueAt),
@@ -200,9 +201,10 @@ func buildAdminStudentHomeworkMessageAtPage(
 				menu.Data("Delete", "homework_delete", id, studentID, version),
 			))
 		case domain.HomeworkStatusSubmitted:
-			rows = append(rows, menu.Row(menu.Data(
-				"Confirm review", "homework_review", id, studentID, version,
-			)))
+			rows = append(rows, menu.Row(
+				menu.Data("View answer", "homework_view_answer", id, studentID, version),
+				menu.Data("Confirm review", "homework_review", id, studentID, version),
+			))
 		}
 	}
 	rows = append(rows, addHomeworkPageNavigation(
