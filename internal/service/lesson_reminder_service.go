@@ -68,8 +68,12 @@ func (s *LessonReminderService) MarkReminderFailed(
 	failedAt time.Time,
 	lastError string,
 ) error {
-	if lessonID <= 0 || failedAt.IsZero() || strings.TrimSpace(lastError) == "" || len([]rune(lastError)) > 2000 {
+	lastError = strings.TrimSpace(lastError)
+	if lessonID <= 0 || failedAt.IsZero() || lastError == "" {
 		return domain.ErrInvalidArgument
+	}
+	if runes := []rune(lastError); len(runes) > 2000 {
+		lastError = string(runes[:2000])
 	}
 	if reminderType != domain.LessonReminder24Hours && reminderType != domain.LessonReminder1Hour {
 		return domain.ErrInvalidArgument

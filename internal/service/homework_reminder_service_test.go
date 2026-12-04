@@ -147,7 +147,6 @@ func TestHomeworkReminderServiceMarkReminderFailed(t *testing.T) {
 		{7, "unknown", now, "error"},
 		{7, domain.HomeworkReminder1Hour, time.Time{}, "error"},
 		{7, domain.HomeworkReminder1Hour, now, " "},
-		{7, domain.HomeworkReminder1Hour, now, strings.Repeat("x", 2001)},
 	} {
 		if err := reminderService.MarkReminderFailed(
 			context.Background(), test.id, test.kind,
@@ -155,5 +154,15 @@ func TestHomeworkReminderServiceMarkReminderFailed(t *testing.T) {
 		); !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Errorf("MarkReminderFailed() error = %v, want %v", err, domain.ErrInvalidArgument)
 		}
+	}
+	longError := strings.Repeat("x", 2001)
+	if err := reminderService.MarkReminderFailed(
+		context.Background(), 7, domain.HomeworkReminder1Hour,
+		domain.HomeworkReminderStudent, now, longError,
+	); err != nil {
+		t.Fatalf("MarkReminderFailed() with a long error = %v", err)
+	}
+	if got := len([]rune(repository.lastError)); got != 2000 {
+		t.Fatalf("stored error length = %d, want 2000", got)
 	}
 }

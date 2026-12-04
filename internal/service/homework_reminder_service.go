@@ -68,8 +68,12 @@ func (s *HomeworkReminderService) MarkReminderFailed(
 	failedAt time.Time,
 	lastError string,
 ) error {
-	if homeworkID <= 0 || failedAt.IsZero() || strings.TrimSpace(lastError) == "" || len([]rune(lastError)) > 2000 {
+	lastError = strings.TrimSpace(lastError)
+	if homeworkID <= 0 || failedAt.IsZero() || lastError == "" {
 		return domain.ErrInvalidArgument
+	}
+	if runes := []rune(lastError); len(runes) > 2000 {
+		lastError = string(runes[:2000])
 	}
 	if reminderType != domain.HomeworkReminder24Hours && reminderType != domain.HomeworkReminder1Hour {
 		return domain.ErrInvalidArgument
