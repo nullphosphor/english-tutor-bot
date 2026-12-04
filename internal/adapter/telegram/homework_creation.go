@@ -1,7 +1,6 @@
 package telegram
 
 import (
-	"sync"
 	"time"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
@@ -26,274 +25,141 @@ type HomeworkCreationState struct {
 	Title       string
 	Description string
 	DueAt       *time.Time
-
-	HomeworkID int64
-	Version    int64
-	IsEditing  bool
+	HomeworkID  int64
+	Version     int64
+	IsEditing   bool
 }
 
 type HomeworkCreationManager struct {
-	states map[int64]HomeworkCreationState
-	mu     sync.Mutex
+	states dialogStateStore[HomeworkCreationState]
 }
 
 func NewHomeworkCreationManager() *HomeworkCreationManager {
-	return &HomeworkCreationManager{
-		states: make(map[int64]HomeworkCreationState),
-	}
+	return &HomeworkCreationManager{states: newDialogStateStore[HomeworkCreationState]()}
 }
 
-func (w *HomeworkCreationManager) Start(
-	adminTelegramID int64,
-) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	w.states[adminTelegramID] = HomeworkCreationState{
-		Step: HomeworkStepWaitingStudentID,
-	}
+func (w *HomeworkCreationManager) Start(adminTelegramID int64) {
+	w.states.start(adminTelegramID, HomeworkCreationState{Step: HomeworkStepWaitingStudentID})
 }
 
-func (w *HomeworkCreationManager) GetState(
-	adminTelegramID int64,
-) (HomeworkCreationState, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	val, ok := w.states[adminTelegramID]
-	if !ok {
-		return HomeworkCreationState{}, ErrDialogNotFound
-	}
-
-	return val, nil
+func (w *HomeworkCreationManager) GetState(adminTelegramID int64) (HomeworkCreationState, error) {
+	return w.states.get(adminTelegramID)
 }
 
-func (w *HomeworkCreationManager) UpdateStudentID(
-	adminTelegramID, studentID int64,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != HomeworkStepWaitingStudentID {
-		return ErrInvalidDialogStep
-	}
-
-	state.StudentID = studentID
-	state.Step = HomeworkStepWaitingTitle
-
-	w.states[adminTelegramID] = state
-	return nil
+func (w *HomeworkCreationManager) UpdateStudentID(adminTelegramID, studentID int64) error {
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if state.Step != HomeworkStepWaitingStudentID {
+			return ErrInvalidDialogStep
+		}
+		state.StudentID = studentID
+		state.Step = HomeworkStepWaitingTitle
+		return nil
+	})
+	return err
 }
 
-func (w *HomeworkCreationManager) UpdateTitle(
-	adminTelegramID int64,
-	title string,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != HomeworkStepWaitingTitle {
-		return ErrInvalidDialogStep
-	}
-
-	if state.IsEditing {
-		state.Step = HomeworkStepEditingMenu
-	} else {
-		state.Step = HomeworkStepWaitingDescription
-	}
-
-	state.Title = title
-
-	w.states[adminTelegramID] = state
-	return nil
+func (w *HomeworkCreationManager) UpdateTitle(adminTelegramID int64, title string) error {
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if state.Step != HomeworkStepWaitingTitle {
+			return ErrInvalidDialogStep
+		}
+		state.Title = title
+		if state.IsEditing {
+			state.Step = HomeworkStepEditingMenu
+		} else {
+			state.Step = HomeworkStepWaitingDescription
+		}
+		return nil
+	})
+	return err
 }
 
-func (w *HomeworkCreationManager) UpdateDescription(
-	adminTelegramID int64,
-	description string,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != HomeworkStepWaitingDescription {
-		return ErrInvalidDialogStep
-	}
-
-	if state.IsEditing {
-		state.Step = HomeworkStepEditingMenu
-	} else {
-		state.Step = HomeworkStepWaitingDue
-	}
-
-	state.Description = description
-
-	w.states[adminTelegramID] = state
-	return nil
+func (w *HomeworkCreationManager) UpdateDescription(adminTelegramID int64, description string) error {
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if state.Step != HomeworkStepWaitingDescription {
+			return ErrInvalidDialogStep
+		}
+		state.Description = description
+		if state.IsEditing {
+			state.Step = HomeworkStepEditingMenu
+		} else {
+			state.Step = HomeworkStepWaitingDue
+		}
+		return nil
+	})
+	return err
 }
 
-func (w *HomeworkCreationManager) UpdateDueAt(
-	adminTelegramID int64,
-	dueAt *time.Time,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
+func (w *HomeworkCreationManager) UpdateDueAt(adminTelegramID int64, dueAt *time.Time) error {
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if state.Step != HomeworkStepWaitingDue {
+			return ErrInvalidDialogStep
+		}
+		state.DueAt = dueAt
+		if state.IsEditing {
+			state.Step = HomeworkStepEditingMenu
+		} else {
+			state.Step = HomeworkStepWaitingConfirm
+		}
+		return nil
+	})
+	return err
+}
 
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
+func (w *HomeworkCreationManager) BeginCreation(adminTelegramID int64) (HomeworkCreationState, error) {
+	return w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if state.IsEditing || state.Step != HomeworkStepWaitingConfirm {
+			return ErrInvalidDialogStep
+		}
+		state.Step = HomeworkStepCreating
+		return nil
+	})
+}
 
-	if state.Step != HomeworkStepWaitingDue {
-		return ErrInvalidDialogStep
-	}
+func (w *HomeworkCreationManager) BeginUpdate(adminTelegramID int64) (HomeworkCreationState, error) {
+	return w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if !state.IsEditing || state.Step != HomeworkStepEditingConfirm {
+			return ErrInvalidDialogStep
+		}
+		state.Step = HomeworkStepCreating
+		return nil
+	})
+}
 
-	if state.IsEditing {
-		state.Step = HomeworkStepEditingMenu
-	} else {
+func (w *HomeworkCreationManager) ReturnToEditConfirmation(adminTelegramID int64) error {
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if !state.IsEditing || state.Step != HomeworkStepCreating {
+			return ErrInvalidDialogStep
+		}
+		state.Step = HomeworkStepEditingConfirm
+		return nil
+	})
+	return err
+}
+
+func (w *HomeworkCreationManager) ReturnToConfirmation(adminTelegramID int64) error {
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if state.Step != HomeworkStepCreating {
+			return ErrInvalidDialogStep
+		}
 		state.Step = HomeworkStepWaitingConfirm
-	}
-
-	state.DueAt = dueAt
-
-	w.states[adminTelegramID] = state
-	return nil
+		return nil
+	})
+	return err
 }
 
-func (w *HomeworkCreationManager) BeginCreation(
-	adminTelegramID int64,
-) (HomeworkCreationState, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return HomeworkCreationState{}, ErrDialogNotFound
-	}
-
-	if state.IsEditing || state.Step != HomeworkStepWaitingConfirm {
-		return HomeworkCreationState{}, ErrInvalidDialogStep
-	}
-
-	state.Step = HomeworkStepCreating
-	w.states[adminTelegramID] = state
-
-	return state, nil
+func (w *HomeworkCreationManager) CancelDialog(adminTelegramID int64) error {
+	return w.states.cancel(adminTelegramID, func(state HomeworkCreationState) bool {
+		return state.Step != HomeworkStepCreating
+	})
 }
 
-func (w *HomeworkCreationManager) BeginUpdate(
-	adminTelegramID int64,
-) (HomeworkCreationState, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return HomeworkCreationState{}, ErrDialogNotFound
-	}
-
-	if !state.IsEditing || state.Step != HomeworkStepEditingConfirm {
-		return HomeworkCreationState{}, ErrInvalidDialogStep
-	}
-
-	state.Step = HomeworkStepCreating
-	w.states[adminTelegramID] = state
-
-	return state, nil
+func (w *HomeworkCreationManager) FinishCreation(adminTelegramID int64) {
+	w.states.finish(adminTelegramID)
 }
 
-func (w *HomeworkCreationManager) ReturnToEditConfirmation(
-	adminTelegramID int64,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if !state.IsEditing || state.Step != HomeworkStepCreating {
-		return ErrInvalidDialogStep
-	}
-
-	state.Step = HomeworkStepEditingConfirm
-	w.states[adminTelegramID] = state
-
-	return nil
-}
-
-func (w *HomeworkCreationManager) ReturnToConfirmation(
-	adminTelegramID int64,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step != HomeworkStepCreating {
-		return ErrInvalidDialogStep
-	}
-
-	state.Step = HomeworkStepWaitingConfirm
-	w.states[adminTelegramID] = state
-
-	return nil
-}
-
-func (w *HomeworkCreationManager) CancelDialog(
-	adminTelegramID int64,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if state.Step == HomeworkStepCreating {
-		return ErrInvalidDialogStep
-	}
-
-	delete(w.states, adminTelegramID)
-	return nil
-}
-
-func (w *HomeworkCreationManager) FinishCreation(
-	adminTelegramID int64,
-) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	delete(w.states, adminTelegramID)
-}
-
-func (w *HomeworkCreationManager) StartEdit(
-	adminTelegramID int64,
-	homework domain.Homework,
-) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	w.states[adminTelegramID] = HomeworkCreationState{
+func (w *HomeworkCreationManager) StartEdit(adminTelegramID int64, homework domain.Homework) {
+	w.states.start(adminTelegramID, HomeworkCreationState{
 		HomeworkID:  homework.ID,
 		StudentID:   homework.StudentID,
 		Version:     homework.Version,
@@ -302,62 +168,41 @@ func (w *HomeworkCreationManager) StartEdit(
 		DueAt:       homework.DueAt,
 		IsEditing:   true,
 		Step:        HomeworkStepEditingMenu,
-	}
+	})
 }
 
 func (w *HomeworkCreationManager) StartEditingField(
 	adminTelegramID int64,
 	targetStep HomeworkCreationStep,
 ) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if !state.IsEditing {
-		return ErrNotEditing
-	}
-
-	if state.Step != HomeworkStepEditingMenu {
-		return ErrInvalidDialogStep
-	}
-
-	switch targetStep {
-	case HomeworkStepWaitingTitle, HomeworkStepWaitingDescription, HomeworkStepWaitingDue:
-		state.Step = targetStep
-	default:
-		return ErrInvalidDialogStep
-	}
-
-	w.states[adminTelegramID] = state
-
-	return nil
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if !state.IsEditing {
+			return ErrNotEditing
+		}
+		if state.Step != HomeworkStepEditingMenu {
+			return ErrInvalidDialogStep
+		}
+		switch targetStep {
+		case HomeworkStepWaitingTitle, HomeworkStepWaitingDescription, HomeworkStepWaitingDue:
+			state.Step = targetStep
+		default:
+			return ErrInvalidDialogStep
+		}
+		return nil
+	})
+	return err
 }
 
-func (w *HomeworkCreationManager) BeginEditConfirmation(
-	adminTelegramID int64,
-) error {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	state, ok := w.states[adminTelegramID]
-	if !ok {
-		return ErrDialogNotFound
-	}
-
-	if !state.IsEditing {
-		return ErrNotEditing
-	}
-
-	if state.Step != HomeworkStepEditingMenu {
-		return ErrInvalidDialogStep
-	}
-
-	state.Step = HomeworkStepEditingConfirm
-	w.states[adminTelegramID] = state
-
-	return nil
+func (w *HomeworkCreationManager) BeginEditConfirmation(adminTelegramID int64) error {
+	_, err := w.states.update(adminTelegramID, func(state *HomeworkCreationState) error {
+		if !state.IsEditing {
+			return ErrNotEditing
+		}
+		if state.Step != HomeworkStepEditingMenu {
+			return ErrInvalidDialogStep
+		}
+		state.Step = HomeworkStepEditingConfirm
+		return nil
+	})
+	return err
 }

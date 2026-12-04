@@ -70,9 +70,18 @@ func (b *Bot) RegisterHandlers(
 		adminTelegramID,
 	)
 
+	b.RenameStudentHandler(ctx, studentService, adminTelegramID)
+
 	b.CreateHomeworkHandler(
 		homeworkCreationManager,
 		lessonManager,
+		inviteManager,
+		adminTelegramID,
+	)
+
+	b.CancelDialogHandler(
+		lessonManager,
+		homeworkCreationManager,
 		inviteManager,
 		adminTelegramID,
 	)

@@ -10,15 +10,36 @@ import (
 	tele "gopkg.in/telebot.v4"
 )
 
+func (b *Bot) createStudentInviteLink(
+	ctx context.Context,
+	inviteService *service.StudentInviteService,
+	studentName string,
+) (string, error) {
+	_, token, err := inviteService.CreateInvite(ctx, domain.StudentInvite{StudentName: studentName})
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("https://t.me/%s?start=%s", b.Me.Username, token), nil
+}
+
+func inviteCreationErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, domain.ErrInvalidArgument):
+		return "Invalid student name."
+	case errors.Is(err, domain.ErrAlreadyExists):
+		return "Can't create a unique link. Please try again."
+	default:
+		return ""
+	}
+}
+
 func (b *Bot) CreateInviteHandler(
 	ctx context.Context,
 	studentInviteService *service.StudentInviteService,
 	adminTelegramID int64,
 ) {
 	b.Handle("/create_invite", func(c tele.Context) error {
-		id := c.Sender().ID
-
-		if id != adminTelegramID {
+		if c.Sender().ID != adminTelegramID {
 			return c.Send("You aren't authorized to use this command.")
 		}
 
@@ -27,27 +48,13 @@ func (b *Bot) CreateInviteHandler(
 			return c.Send("Empty student name.")
 		}
 
-		invName := domain.StudentInvite{StudentName: payload}
-
-		_, token, err := studentInviteService.CreateInvite(
-			ctx,
-			invName,
-		)
+		link, err := b.createStudentInviteLink(ctx, studentInviteService, payload)
 		if err != nil {
-			if errors.Is(err, domain.ErrInvalidArgument) {
-				return c.Send("Invalid student name.")
+			if message := inviteCreationErrorMessage(err); message != "" {
+				return c.Send(message)
 			}
-
-			if errors.Is(err, domain.ErrAlreadyExists) {
-				return c.Send("Can't create a unique link. Please try again.")
-			}
-
 			return fmt.Errorf("create invite: %w", err)
 		}
-
-		botUsername := b.Me.Username
-		response := fmt.Sprint("https://t.me/" + botUsername + "?start=" + token)
-
-		return c.Send(response)
+		return c.Send(link)
 	})
 }

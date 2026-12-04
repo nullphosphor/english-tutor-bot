@@ -488,7 +488,21 @@ func (b *Bot) CallbackHandler(
 				}
 
 				msg, menu := buildAdminStudentHomeworkMessage(cfg, homework)
-
+				return c.Edit(msg, menu)
+			case "admin_homework_page":
+				studentID, err := strconv.ParseInt(callbackPayload, 10, 64)
+				if err != nil || studentID <= 0 {
+					return c.Send("Invalid student ID. Please refresh the homework list.")
+				}
+				page, err := strconv.Atoi(callbackPayload2)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please refresh the homework list.")
+				}
+				homework, err := homeworkService.GetHomeworksByStudentID(ctx, studentID)
+				if err != nil {
+					return fmt.Errorf("get homework by student ID: %w", err)
+				}
+				msg, menu := buildAdminStudentHomeworkMessageAtPage(cfg, homework, page)
 				return c.Edit(msg, menu)
 			case "manage_homework":
 				students, err := studentService.GetStudents(ctx, true)
@@ -508,23 +522,51 @@ func (b *Bot) CallbackHandler(
 
 				return c.Edit("Student invitation creation was cancelled.")
 			case "today_lessons":
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
+				return b.editTodayLessons(ctx, c, lessonService, cfg)
+			case "pending_invites":
+				invites, err := studentInviteService.GetPendingInvites(ctx)
 				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
+					return fmt.Errorf("get pending registration requests: %w", err)
 				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				message, menu := buildPendingInvitesMessage(invites, cfg)
+				return c.Edit(message, menu)
+			case "pending_invites_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen pending registrations.")
+				}
+				invites, err := studentInviteService.GetPendingInvites(ctx)
+				if err != nil {
+					return fmt.Errorf("get pending registration requests: %w", err)
+				}
+				message, menu := buildPendingInvitesMessageAtPage(invites, cfg, page)
+				return c.Edit(message, menu)
+			case "students_active_page", "students_inactive_page", "students_homework_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please reopen the student list.")
+				}
+				active := button != "students_inactive_page"
+				students, err := studentService.GetStudents(ctx, active)
+				if err != nil {
+					return fmt.Errorf("get students: %w", err)
+				}
+				if button == "students_homework_page" {
+					message, menu := buildStudentsHomeworkMessageAtPage(students, page)
+					return c.Edit(message, menu)
+				}
+				if active {
+					message, menu := buildStudentListMessageAtPage(
+						students, page, "Here are your active students", "Deactivate",
+						"student_deactivate", "students_active_page",
+					)
+					return c.Edit(message, menu)
+				}
+				message, menu := buildStudentListMessageAtPage(
+					students, page, "Here are your inactive students", "Activate",
+					"student_activate", "students_inactive_page",
+				)
+				return c.Edit(message, menu)
 			case "main_menu":
 				firstName := c.Callback().Sender.FirstName
 				if firstName == "" {
@@ -852,23 +894,7 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson start: %w", err)
 				}
 
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "finish_confirm":
 				menu := &tele.ReplyMarkup{}
 				idLesson, err := strconv.ParseInt(callbackPayload, 10, 64)
@@ -896,23 +922,7 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson finish: %w", err)
 				}
 
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_confirm":
 				menu := &tele.ReplyMarkup{}
 
@@ -951,53 +961,10 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson cancel: %w", err)
 				}
 
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				if len(lessons) == 0 {
-					return c.Edit("Enjoy your day off! :) You don't have any lessons today", menu)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_no":
-				menu := &tele.ReplyMarkup{}
-
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				if len(lessons) == 0 {
-					return c.Edit("Enjoy your day off! :) You don't have any lessons today", menu)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return b.editTodayLessons(ctx, c, lessonService, cfg)
 			case "student_invite_approve":
-				menu := &tele.ReplyMarkup{}
 				idInvite, err := strconv.ParseInt(callbackPayload, 10, 64)
 				if err != nil {
 					return c.Send("Invalid invite ID. Please enter a valid numeric ID.")
@@ -1021,18 +988,29 @@ func (b *Bot) CallbackHandler(
 					}
 					return fmt.Errorf("approve invite: %w", err)
 				}
+				if _, notifyErr := b.Send(
+					tele.ChatID(student.TelegramID),
+					"Your registration request has been approved. You can now use the bot.",
+				); notifyErr != nil {
+					log.Printf("notify student about registration approval: %v", notifyErr)
+				}
+
 				response := fmt.Sprintf(
 					"The student has been successfully registered\n\n"+
 						"Telegram ID: %d\n"+
-						"Student name:  %s\n"+
+						"Student name: %s\n"+
 						"Active: %t\n",
 					student.TelegramID,
 					student.Name,
 					student.IsActive,
 				)
-				return c.Edit(response, menu)
+				pending, err := studentInviteService.GetPendingInvites(ctx)
+				if err != nil {
+					return fmt.Errorf("refresh pending registration requests: %w", err)
+				}
+				listMessage, menu := buildPendingInvitesMessage(pending, cfg)
+				return c.Edit(response+"\n"+listMessage, menu)
 			case "student_invite_reject":
-				menu := &tele.ReplyMarkup{}
 				idInvite, err := strconv.ParseInt(callbackPayload, 10, 64)
 				if err != nil {
 					return c.Send("Invalid invite ID. Please enter a valid numeric ID.")
@@ -1054,6 +1032,15 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("reject invite: %w", err)
 				}
 
+				if invite.RequesterTelegramID != nil {
+					if _, notifyErr := b.Send(
+						tele.ChatID(*invite.RequesterTelegramID),
+						"Your registration request was declined. Please contact your tutor if you have questions.",
+					); notifyErr != nil {
+						log.Printf("notify student about registration rejection: %v", notifyErr)
+					}
+				}
+
 				response := fmt.Sprintf(
 					"Registration request rejected\n\n"+
 						"Invite ID: %d\n"+
@@ -1061,8 +1048,12 @@ func (b *Bot) CallbackHandler(
 					invite.ID,
 					invite.StudentName,
 				)
-
-				return c.Edit(response, menu)
+				pending, err := studentInviteService.GetPendingInvites(ctx)
+				if err != nil {
+					return fmt.Errorf("refresh pending registration requests: %w", err)
+				}
+				listMessage, menu := buildPendingInvitesMessage(pending, cfg)
+				return c.Edit(response+"\n"+listMessage, menu)
 			case "students_list":
 				students, err := studentService.GetStudents(ctx, true)
 				if err != nil {
@@ -1205,16 +1196,24 @@ func (b *Bot) CallbackHandler(
 					callbackPayload, callbackPayload2,
 				)
 			case "my_homework":
-				homeworks, err := homeworkService.GetHomeworksByStudentID(
-					ctx,
-					student.ID,
-				)
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
 				if err != nil {
 					return fmt.Errorf("get homework: %w", err)
 				}
-
 				msg, menu := buildStudentHomeworkMessage(cfg, homeworks, "Back to main menu", "main_menu")
-
+				return c.Edit(msg, menu)
+			case "homework_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please refresh your homework list.")
+				}
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("get homework: %w", err)
+				}
+				msg, menu := buildStudentHomeworkMessageAtPage(
+					cfg, homeworks, page, "Back to main menu", "main_menu",
+				)
 				return c.Edit(msg, menu)
 			case "main_menu":
 				menu := &tele.ReplyMarkup{}

@@ -753,3 +753,154 @@ func TestRegisterHandlersRegistersAdminCommands(t *testing.T) {
 		})
 	}
 }
+
+func TestCancelDialogHandler(t *testing.T) {
+	tests := []struct {
+		name        string
+		start       func(*LessonCreationManager, *HomeworkCreationManager, *StudentInviteCreationManager)
+		wantMessage string
+	}{
+		{
+			name: "lesson dialog",
+			start: func(lessons *LessonCreationManager, _ *HomeworkCreationManager, _ *StudentInviteCreationManager) {
+				lessons.Start(commandHandlerAdminID)
+			},
+			wantMessage: "Lesson creation was cancelled.",
+		},
+		{
+			name: "homework dialog",
+			start: func(_ *LessonCreationManager, homeworks *HomeworkCreationManager, _ *StudentInviteCreationManager) {
+				homeworks.Start(commandHandlerAdminID)
+			},
+			wantMessage: "The homework operation was cancelled.",
+		},
+		{
+			name: "invite dialog",
+			start: func(_ *LessonCreationManager, _ *HomeworkCreationManager, invites *StudentInviteCreationManager) {
+				invites.Start(commandHandlerAdminID)
+			},
+			wantMessage: "Student invitation creation was cancelled.",
+		},
+		{
+			name:        "no active dialog",
+			wantMessage: "There is no active operation to cancel.",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			bot, calls := newTelegramTestBot(t)
+			lessons := NewLessonCreationManager()
+			homeworks := NewHomeworkCreationManager()
+			invites := NewStudentInviteCreationManager()
+			if tt.start != nil {
+				tt.start(lessons, homeworks, invites)
+			}
+			bot.CancelDialogHandler(lessons, homeworks, invites, commandHandlerAdminID)
+
+			if err := bot.Trigger(
+				"/cancel",
+				tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/cancel", "")),
+			); err != nil {
+				t.Fatalf("trigger /cancel: %v", err)
+			}
+			got := calls()
+			if len(got) != 1 {
+				t.Fatalf("Telegram API calls = %d, want 1", len(got))
+			}
+			if message := sentText(t, got[0]); message != tt.wantMessage {
+				t.Fatalf("cancel response = %q, want %q", message, tt.wantMessage)
+			}
+			if _, err := lessons.GetState(commandHandlerAdminID); !errors.Is(err, ErrDialogNotFound) {
+				t.Fatalf("lesson dialog should be closed, error = %v", err)
+			}
+			if _, err := homeworks.GetState(commandHandlerAdminID); !errors.Is(err, ErrDialogNotFound) {
+				t.Fatalf("homework dialog should be closed, error = %v", err)
+			}
+			if invites.IsActive(commandHandlerAdminID) {
+				t.Fatal("invite dialog should be closed")
+			}
+		})
+	}
+}
+
+type renameStudentRepositoryStub struct {
+	student  domain.Student
+	err      error
+	gotName  string
+	gotID    int64
+}
+
+func (s *renameStudentRepositoryStub) CreateStudent(_ context.Context, student domain.Student) (domain.Student, error) {
+	return student, s.err
+}
+func (s *renameStudentRepositoryStub) GetStudentByID(context.Context, int64) (domain.Student, error) {
+	return s.student, s.err
+}
+func (s *renameStudentRepositoryStub) GetStudentByTelegramID(context.Context, int64) (domain.Student, error) {
+	return s.student, s.err
+}
+func (s *renameStudentRepositoryStub) GetStudents(context.Context, bool) ([]domain.Student, error) {
+	return nil, s.err
+}
+func (s *renameStudentRepositoryStub) UpdateStudentName(_ context.Context, name string, studentID int64) (domain.Student, error) {
+	s.gotName = name
+	s.gotID = studentID
+	student := s.student
+	student.Name = name
+	return student, s.err
+}
+func (s *renameStudentRepositoryStub) SetStudentActive(context.Context, bool, int64) (domain.Student, error) {
+	return s.student, s.err
+}
+
+func TestRenameStudentHandler(t *testing.T) {
+	t.Run("renames student", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		repository := &renameStudentRepositoryStub{
+			student: domain.Student{ID: 77, TelegramID: 700, Name: "Alex", IsActive: true},
+		}
+		bot.RenameStudentHandler(
+			context.Background(),
+			service.NewStudentService(repository),
+			commandHandlerAdminID,
+		)
+
+		err := bot.Trigger(
+			"/rename_student",
+			tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/rename_student 77 Alex Smith", "77 Alex Smith")),
+		)
+		if err != nil {
+			t.Fatalf("trigger /rename_student: %v", err)
+		}
+		if repository.gotID != 77 || repository.gotName != "Alex Smith" {
+			t.Fatalf("repository received ID=%d name=%q", repository.gotID, repository.gotName)
+		}
+		got := calls()
+		if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "Alex Smith") {
+			t.Fatalf("unexpected rename response: %+v", got)
+		}
+	})
+
+	t.Run("rejects malformed command", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		repository := &renameStudentRepositoryStub{}
+		bot.RenameStudentHandler(
+			context.Background(),
+			service.NewStudentService(repository),
+			commandHandlerAdminID,
+		)
+		if err := bot.Trigger(
+			"/rename_student",
+			tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/rename_student", "")),
+		); err != nil {
+			t.Fatalf("trigger malformed command: %v", err)
+		}
+		if got := sentText(t, calls()[0]); got != "Usage: /rename_student <student ID> <new name>" {
+			t.Fatalf("response = %q", got)
+		}
+		if repository.gotID != 0 {
+			t.Fatal("repository called for malformed command")
+		}
+	})
+}

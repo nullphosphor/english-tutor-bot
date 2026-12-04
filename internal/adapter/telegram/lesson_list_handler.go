@@ -26,16 +26,8 @@ func (b *Bot) TodayLessonsHandler(
 			return c.Send("You aren't authorized to use this command.")
 		}
 
-		in := time.Now().In(cfg.TimeZone)
-		year, month, day := in.Year(), in.Month(), in.Day()
-		today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-		tomorrow := today.AddDate(0, 0, 1)
-
-		lessons, err := lessonService.GetLessonsByPeriod(
-			ctx,
-			today,
-			tomorrow,
-		)
+		today, tomorrow := todayPeriod(cfg)
+		lessons, err := lessonService.GetLessonsByPeriod(ctx, today, tomorrow)
 		if err != nil {
 			return fmt.Errorf("get lessons: %w", err)
 		}
@@ -131,4 +123,25 @@ func buildLessonsMessage(
 	}
 
 	return message, menu
+}
+
+func todayPeriod(cfg config.Config) (time.Time, time.Time) {
+	now := time.Now().In(cfg.TimeZone)
+	today := time.Date(now.Year(), now.Month(), now.Day(), 0, 0, 0, 0, cfg.TimeZone)
+	return today, today.AddDate(0, 0, 1)
+}
+
+func (b *Bot) editTodayLessons(
+	ctx context.Context,
+	c tele.Context,
+	lessonService *service.LessonService,
+	cfg config.Config,
+) error {
+	today, tomorrow := todayPeriod(cfg)
+	lessons, err := lessonService.GetLessonsByPeriod(ctx, today, tomorrow)
+	if err != nil {
+		return fmt.Errorf("get lessons: %w", err)
+	}
+	message, menu := buildLessonsMessage(lessons, cfg)
+	return c.Edit(message, menu)
 }

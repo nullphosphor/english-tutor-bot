@@ -349,33 +349,177 @@ func (r *LessonRepository) UpdateLesson(
 	return lessonDomain, nil
 }
 
-func (r *LessonRepository) ExistsActiveLesson(
+func (r *LessonRepository) GetDueReminders(
 	ctx context.Context,
-	studentID int64,
-	dateTime time.Time,
-) (bool, error) {
+	now time.Time,
+) ([]domain.LessonReminder, error) {
 	query := `
-		SELECT EXISTS (
-		SELECT 1 FROM public.lessons
-		WHERE student_id=$1 AND 
-		date_time=$2 AND
-		status IN ('scheduled', 'in_progress')
-);
+		SELECT
+			l.id,
+			l.student_id,
+			s.telegram_id,
+			s.name,
+			l.date_time,
+			l.meeting_app,
+			l.meeting_url,
+			CASE
+				WHEN l.date_time <= $1 + INTERVAL '65 minutes' THEN '1h'
+				ELSE '24h'
+			END AS reminder_type,
+			CASE
+				WHEN l.date_time <= $1 + INTERVAL '1 hour'
+					THEN l.reminder_1h_student_sent_at IS NOT NULL
+				ELSE l.reminder_24h_student_sent_at IS NOT NULL
+			END AS student_sent,
+			CASE
+				WHEN l.date_time <= $1 + INTERVAL '1 hour'
+					THEN l.reminder_1h_tutor_sent_at IS NOT NULL
+				ELSE l.reminder_24h_tutor_sent_at IS NOT NULL
+			END AS tutor_sent
+		FROM public.lessons l
+		JOIN public.students s ON s.id = l.student_id
+		WHERE s.is_active = TRUE
+			AND l.status = 'scheduled'
+			AND (
+				(l.reminder_24h_student_sent_at IS NULL
+					OR l.reminder_24h_tutor_sent_at IS NULL)
+					AND l.date_time > $1 + INTERVAL '23 hours 55 minutes'
+					AND l.date_time <= $1 + INTERVAL '24 hours 5 minutes'
+				OR
+				((l.reminder_1h_student_sent_at IS NULL
+					OR l.reminder_1h_tutor_sent_at IS NULL)
+					AND l.date_time > $1 + INTERVAL '55 minutes'
+					AND l.date_time <= $1 + INTERVAL '65 minutes')
+			)
+		ORDER BY l.date_time ASC, l.id ASC;
 	`
 
-	row := r.pool.QueryRow(
-		ctx,
-		query,
-		studentID,
-		dateTime,
-	)
+	rows, err := r.pool.Query(ctx, query, now)
+	if err != nil {
+		return nil, fmt.Errorf("query due lesson reminders: %w", err)
+	}
+	defer rows.Close()
 
-	var exists bool
-	if err := row.Scan(
-		&exists,
-	); err != nil {
-		return false, fmt.Errorf("scan row: %w", err)
+	reminders := make([]domain.LessonReminder, 0)
+	for rows.Next() {
+		var reminder domain.LessonReminder
+		if err := rows.Scan(
+			&reminder.LessonID,
+			&reminder.StudentID,
+			&reminder.StudentTelegramID,
+			&reminder.StudentName,
+			&reminder.DateTime,
+			&reminder.Platform,
+			&reminder.URL,
+			&reminder.Type,
+			&reminder.StudentSent,
+			&reminder.TutorSent,
+		); err != nil {
+			return nil, fmt.Errorf("scan due lesson reminder: %w", err)
+		}
+		reminders = append(reminders, reminder)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("iterate due lesson reminders: %w", err)
+	}
+	return reminders, nil
+}
+
+func (r *LessonRepository) MarkReminderSent(
+	ctx context.Context,
+	lessonID int64,
+	reminderType domain.LessonReminderType,
+	recipient domain.LessonReminderRecipient,
+	sentAt time.Time,
+) error {
+	var query string
+	switch {
+	case reminderType == domain.LessonReminder24Hours && recipient == domain.LessonReminderStudent:
+		query = `
+			UPDATE public.lessons
+			SET reminder_24h_student_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_24h_student_sent_at IS NULL;
+		`
+	case reminderType == domain.LessonReminder24Hours && recipient == domain.LessonReminderTutor:
+		query = `
+			UPDATE public.lessons
+			SET reminder_24h_tutor_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_24h_tutor_sent_at IS NULL;
+		`
+	case reminderType == domain.LessonReminder1Hour && recipient == domain.LessonReminderStudent:
+		query = `
+			UPDATE public.lessons
+			SET reminder_1h_student_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_1h_student_sent_at IS NULL;
+		`
+	case reminderType == domain.LessonReminder1Hour && recipient == domain.LessonReminderTutor:
+		query = `
+			UPDATE public.lessons
+			SET reminder_1h_tutor_sent_at = $1
+			WHERE id = $2 AND status = 'scheduled' AND reminder_1h_tutor_sent_at IS NULL;
+		`
+	default:
+		return domain.ErrInvalidArgument
 	}
 
-	return exists, nil
+	tag, err := r.pool.Exec(ctx, query, sentAt, lessonID)
+	if err != nil {
+		return fmt.Errorf("mark lesson reminder sent: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return domain.ErrConflict
+	}
+	return nil
 }
+
+func (r *LessonRepository) RescheduleLesson(
+	ctx context.Context,
+	lesson domain.Lesson,
+) (domain.Lesson, error) {
+	query := `
+		UPDATE public.lessons
+		SET date_time = $1,
+			version = version + 1,
+			reminder_24h_student_sent_at = NULL,
+			reminder_24h_tutor_sent_at = NULL,
+			reminder_1h_student_sent_at = NULL,
+			reminder_1h_tutor_sent_at = NULL
+		WHERE id = $2 AND version = $3 AND status = 'scheduled'
+		RETURNING id, student_id, date_time, started_at, finished_at,
+			meeting_app, meeting_url, status, created_at, version;
+	`
+
+	var updated domain.Lesson
+	err := r.pool.QueryRow(
+		ctx,
+		query,
+		lesson.DateTime,
+		lesson.ID,
+		lesson.Version,
+	).Scan(
+		&updated.ID,
+		&updated.StudentID,
+		&updated.DateTime,
+		&updated.StartedAt,
+		&updated.FinishedAt,
+		&updated.Platform,
+		&updated.URL,
+		&updated.Status,
+		&updated.CreatedAt,
+		&updated.Version,
+	)
+	if err != nil {
+		pgError := &pgconn.PgError{}
+		if errors.As(err, &pgError) &&
+			pgError.Code == "23505" &&
+			pgError.ConstraintName == "lessons_active_student_datetime_uidx" {
+			return domain.Lesson{}, fmt.Errorf("reschedule lesson: %w", domain.ErrDuplicateLesson)
+		}
+		if errors.Is(err, pgx.ErrNoRows) {
+			return domain.Lesson{}, fmt.Errorf("reschedule lesson with id=%d: %w", lesson.ID, domain.ErrConflict)
+		}
+		return domain.Lesson{}, fmt.Errorf("reschedule lesson: %w", err)
+	}
+	return updated, nil
+}
+

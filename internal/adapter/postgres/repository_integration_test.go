@@ -356,7 +356,6 @@ func TestLessonRepositoryCountsUpcomingAndOptimisticUpdates(t *testing.T) {
 	now := time.Date(2027, time.March, 1, 10, 0, 0, 0, time.UTC)
 	futureScheduled := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(time.Hour))
 	futureCancelled := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(2*time.Hour))
-	pastScheduled := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(-time.Hour))
 	completed := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(3*time.Hour))
 
 	futureCancelled.Status = domain.LessonStatusCancelled
@@ -377,8 +376,8 @@ func TestLessonRepositoryCountsUpcomingAndOptimisticUpdates(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CountStudentLessons() error = %v", err)
 	}
-	if count != 3 {
-		t.Fatalf("CountStudentLessons() = %d, want 3 (scheduled + completed, excluding cancelled)", count)
+	if count != 2 {
+		t.Fatalf("CountStudentLessons() = %d, want 2 (scheduled + completed, excluding cancelled)", count)
 	}
 
 	upcoming, err := lessonRepo.GetUpcomingStudentLessons(ctx, student.ID, now)
@@ -389,29 +388,25 @@ func TestLessonRepositoryCountsUpcomingAndOptimisticUpdates(t *testing.T) {
 		t.Fatalf("GetUpcomingStudentLessons() = %+v, want only lesson %d", upcoming, futureScheduled.ID)
 	}
 
-	exists, err := lessonRepo.ExistsActiveLesson(ctx, student.ID, futureScheduled.DateTime)
-	if err != nil {
-		t.Fatalf("ExistsActiveLesson() error = %v", err)
-	}
-	if !exists {
-		t.Fatal("ExistsActiveLesson() = false for a scheduled lesson")
-	}
-
-	exists, err = lessonRepo.ExistsActiveLesson(ctx, student.ID, futureCancelled.DateTime)
-	if err != nil {
-		t.Fatalf("ExistsActiveLesson(cancelled) error = %v", err)
-	}
-	if exists {
-		t.Fatal("ExistsActiveLesson() = true for a cancelled lesson")
+	duplicate := domain.NewLesson(
+		student.ID,
+		futureScheduled.DateTime,
+		"Zoom",
+		"https://zoom.us/j/duplicate",
+	)
+	if _, err := lessonRepo.CreateLesson(ctx, duplicate); !errors.Is(err, domain.ErrDuplicateLesson) {
+		t.Fatalf("CreateLesson() for an active duplicate error = %v, want %v", err, domain.ErrDuplicateLesson)
 	}
 
-	// A scheduled lesson in the past is still considered active by this repository query.
-	exists, err = lessonRepo.ExistsActiveLesson(ctx, student.ID, pastScheduled.DateTime)
-	if err != nil {
-		t.Fatalf("ExistsActiveLesson(past scheduled) error = %v", err)
-	}
-	if !exists {
-		t.Fatal("ExistsActiveLesson() = false for a past lesson whose status is still scheduled")
+	// A cancelled lesson does not reserve its former time slot.
+	replacement := domain.NewLesson(
+		student.ID,
+		futureCancelled.DateTime,
+		"Zoom",
+		"https://zoom.us/j/replacement",
+	)
+	if _, err := lessonRepo.CreateLesson(ctx, replacement); err != nil {
+		t.Fatalf("CreateLesson() at a cancelled lesson's time: %v", err)
 	}
 
 	startedAt = now
@@ -836,5 +831,89 @@ func TestApplicationWorkflowWithPostgreSQL(t *testing.T) {
 	}
 	if len(studentHomeworks) != 1 || studentHomeworks[0].ID != homework.ID {
 		t.Fatalf("student homeworks = %+v, want homework ID %d", studentHomeworks, homework.ID)
+	}
+}
+
+
+func TestLessonRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	lessonRepo := postgres.NewLessonRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 23001, "Reminder Student")
+	now := time.Date(2027, time.April, 2, 10, 0, 0, 0, time.UTC)
+
+	lesson24Hours := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(24*time.Hour))
+	lesson1Hour := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(time.Hour))
+
+	reminders, err := lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() error = %v", err)
+	}
+	if len(reminders) != 2 {
+		t.Fatalf("GetDueReminders() returned %d reminders, want 2", len(reminders))
+	}
+	byLesson := make(map[int64]domain.LessonReminder, len(reminders))
+	for _, reminder := range reminders {
+		byLesson[reminder.LessonID] = reminder
+	}
+	if byLesson[lesson24Hours.ID].Type != domain.LessonReminder24Hours {
+		t.Fatalf("24-hour lesson reminder = %+v", byLesson[lesson24Hours.ID])
+	}
+	if byLesson[lesson1Hour.ID].Type != domain.LessonReminder1Hour {
+		t.Fatalf("1-hour lesson reminder = %+v", byLesson[lesson1Hour.ID])
+	}
+
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson24Hours.ID, domain.LessonReminder24Hours,
+		domain.LessonReminderStudent, now,
+	); err != nil {
+		t.Fatalf("mark 24-hour student reminder: %v", err)
+	}
+	reminders, err = lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after student delivery error = %v", err)
+	}
+	byLesson = make(map[int64]domain.LessonReminder, len(reminders))
+	for _, reminder := range reminders {
+		byLesson[reminder.LessonID] = reminder
+	}
+	partial := byLesson[lesson24Hours.ID]
+	if !partial.StudentSent || partial.TutorSent {
+		t.Fatalf("recipient delivery flags = student:%t tutor:%t, want true/false", partial.StudentSent, partial.TutorSent)
+	}
+
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson24Hours.ID, domain.LessonReminder24Hours,
+		domain.LessonReminderTutor, now,
+	); err != nil {
+		t.Fatalf("mark 24-hour tutor reminder: %v", err)
+	}
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson24Hours.ID, domain.LessonReminder24Hours,
+		domain.LessonReminderTutor, now,
+	); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("duplicate reminder mark error = %v, want %v", err, domain.ErrConflict)
+	}
+
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson1Hour.ID, domain.LessonReminder1Hour,
+		domain.LessonReminderStudent, now,
+	); err != nil {
+		t.Fatalf("mark 1-hour student reminder: %v", err)
+	}
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson1Hour.ID, domain.LessonReminder1Hour,
+		domain.LessonReminderTutor, now,
+	); err != nil {
+		t.Fatalf("mark 1-hour tutor reminder: %v", err)
+	}
+
+	reminders, err = lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after all deliveries error = %v", err)
+	}
+	if len(reminders) != 0 {
+		t.Fatalf("GetDueReminders() after all deliveries = %+v, want no pending reminders", reminders)
 	}
 }

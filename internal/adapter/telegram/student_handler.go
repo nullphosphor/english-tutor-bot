@@ -10,86 +10,109 @@ import (
 	tele "gopkg.in/telebot.v4"
 )
 
-func buildStudentsMessage(
-	students []domain.Student,
-) (string, *tele.ReplyMarkup) {
-	menu := &tele.ReplyMarkup{}
-	mainMenuBtn := menu.Data("Back to main menu", "main_menu")
-	result := make([]string, 0, len(students))
-	var studentRows []tele.Row
-	for _, student := range students {
-		id := strconv.FormatInt(student.ID, 10)
-		deactivateBtn := menu.Data("Deactivate", "student_deactivate", id)
+const studentListPageSize = 8
 
-		row := menu.Row(
-			deactivateBtn,
-		)
-
-		msg := fmt.Sprintf(
-			"Student ID: %d\n"+
-				"Telegram ID: %d\n"+
-				"Student name: %s\n"+
-				"Active: %t\n\n",
-			student.ID,
-			student.TelegramID,
-			student.Name,
-			student.IsActive,
-		)
-		studentRows = append(studentRows, row)
-		result = append(result, msg)
+func studentPageBounds(total, page, pageSize int) (start, end, normalizedPage int) {
+	pageCount := (total + pageSize - 1) / pageSize
+	if page < 0 || page >= pageCount {
+		page = 0
 	}
-	studentRows = append(studentRows, menu.Row(mainMenuBtn))
-
-	response := []string{"Here are your active students\n"}
-	response = append(response, result...)
-	message := strings.Join(response, "\n")
-
-	menu.Inline(
-		studentRows...,
-	)
-
-	return message, menu
+	start = page * pageSize
+	end = start + pageSize
+	if end > total {
+		end = total
+	}
+	return start, end, page
 }
 
-func buildStudentsActivateMessage(
+func studentButtonLabel(name string) string {
+	runes := []rune(name)
+	if len(runes) <= 32 {
+		return name
+	}
+	return string(runes[:29]) + "..."
+}
+
+func addStudentPageNavigation(
+	menu *tele.ReplyMarkup,
+	page, pageCount int,
+	callback string,
+) []tele.Row {
+	var rows []tele.Row
+	if page > 0 {
+		rows = append(rows, menu.Row(menu.Data("← Previous", callback, strconv.Itoa(page-1))))
+	}
+	if page+1 < pageCount {
+		rows = append(rows, menu.Row(menu.Data("Next →", callback, strconv.Itoa(page+1))))
+	}
+	return rows
+}
+
+func buildStudentListMessage(
 	students []domain.Student,
+	title, actionLabel, actionCallback string,
+) (string, *tele.ReplyMarkup) {
+	pageCallback := "students_active_page"
+	if actionCallback == "student_activate" {
+		pageCallback = "students_inactive_page"
+	}
+	return buildStudentListMessageAtPage(students, 0, title, actionLabel, actionCallback, pageCallback)
+}
+
+func buildStudentListMessageAtPage(
+	students []domain.Student,
+	page int,
+	title, actionLabel, actionCallback, pageCallback string,
 ) (string, *tele.ReplyMarkup) {
 	menu := &tele.ReplyMarkup{}
-	mainMenuBtn := menu.Data("Back to main menu", "main_menu")
-	result := make([]string, 0, len(students))
-	var studentRows []tele.Row
-	for _, student := range students {
-		id := strconv.FormatInt(student.ID, 10)
-		activateBtn := menu.Data("Activate", "student_activate", id)
+	if len(students) == 0 {
+		menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
+		return title + "\n\nNo students found.", menu
+	}
 
-		row := menu.Row(
-			activateBtn,
-		)
+	start, end, page := studentPageBounds(len(students), page, studentListPageSize)
+	pageCount := (len(students) + studentListPageSize - 1) / studentListPageSize
+	rows := make([]tele.Row, 0, end-start+2)
+	messages := make([]string, 0, end-start)
 
-		msg := fmt.Sprintf(
-			"Student ID: %d\n"+
-				"Telegram ID: %d\n"+
-				"Student name: %s\n"+
-				"Active: %t",
+	for _, student := range students[start:end] {
+		rows = append(rows, menu.Row(menu.Data(
+			actionLabel,
+			actionCallback,
+			strconv.FormatInt(student.ID, 10),
+		)))
+		messages = append(messages, fmt.Sprintf(
+			"Student ID: %d\nTelegram ID: %d\nStudent name: %s\nActive: %t",
 			student.ID,
 			student.TelegramID,
 			student.Name,
 			student.IsActive,
-		)
-		studentRows = append(studentRows, row)
-		result = append(result, msg)
+		))
 	}
-	studentRows = append(studentRows, menu.Row(mainMenuBtn))
+	rows = append(rows, addStudentPageNavigation(menu, page, pageCount, pageCallback)...)
+	rows = append(rows, menu.Row(menu.Data("Back to main menu", "main_menu")))
+	menu.Inline(rows...)
 
-	response := []string{"Here are your inactive students\n"}
-	response = append(response, result...)
-	message := strings.Join(response, "\n")
+	header := fmt.Sprintf("%s (page %d/%d)", title, page+1, pageCount)
+	return header + "\n\n" + strings.Join(messages, "\n\n"), menu
+}
 
-	menu.Inline(
-		studentRows...,
+func buildStudentsMessage(students []domain.Student) (string, *tele.ReplyMarkup) {
+	return buildStudentListMessage(
+		students,
+		"Here are your active students",
+		"Deactivate",
+		"student_deactivate",
 	)
+}
 
-	return message, menu
+func buildStudentsActivateMessage(students []domain.Student) (string, *tele.ReplyMarkup) {
+	return buildStudentListMessage(
+		students,
+		"Here are your inactive students",
+		"Activate",
+		"student_activate",
+	)
 }
 
 func buildStudentLessonsMessage(
@@ -99,77 +122,56 @@ func buildStudentLessonsMessage(
 ) (string, *tele.ReplyMarkup) {
 	var builder strings.Builder
 	menu := &tele.ReplyMarkup{}
+	menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
 
-	mainMenuBtn := menu.Data("Back to main menu", "main_menu")
-
-	menu.Inline(
-		menu.Row(mainMenuBtn),
-	)
-	total := fmt.Sprintf("Total lessons: %d\n\n", count)
-	builder.WriteString("My lessons\n\n")
-	builder.WriteString(total)
-	builder.WriteString("Upcoming lessons\n\n")
-
+	fmt.Fprintf(&builder, "My lessons\n\nTotal lessons: %d\n\nUpcoming lessons\n\n", count)
 	if len(lessons) == 0 {
 		builder.WriteString("You don't have any upcoming lessons")
 	}
-
 	for _, lesson := range lessons {
-		lesson.DateTime = lesson.DateTime.In(cfg.TimeZone)
-
-		_, _ = fmt.Fprintf(
+		fmt.Fprintf(
 			&builder,
-			"Date: %s\n"+
-				"Platform: %s\n"+
-				"URL: %s\n\n",
-			lesson.DateTime.Format("02-01-2006 15:04"),
+			"Date: %s\nPlatform: %s\nURL: %s\n\n",
+			lesson.DateTime.In(cfg.TimeZone).Format("02-01-2006 15:04"),
 			lesson.Platform,
 			lesson.URL,
 		)
 	}
-
 	return builder.String(), menu
 }
 
-func buildStudentsHomeworkMessage(
+func buildStudentsHomeworkMessage(students []domain.Student) (string, *tele.ReplyMarkup) {
+	return buildStudentsHomeworkMessageAtPage(students, 0)
+}
+
+func buildStudentsHomeworkMessageAtPage(
 	students []domain.Student,
+	page int,
 ) (string, *tele.ReplyMarkup) {
 	menu := &tele.ReplyMarkup{}
-	mainMenuBtn := menu.Data("Back to main menu", "main_menu")
-
-	var studentRows []tele.Row
-	result := make([]string, 0, len(students))
-	for _, student := range students {
-		studentIDString := strconv.FormatInt(student.ID, 10)
-		studentNameBtn := menu.Data(student.Name, "student_homework", studentIDString)
-
-		row := menu.Row(studentNameBtn)
-
-		msg := fmt.Sprintf(
-			"Student ID: %d\n"+
-				"Student name: %s\n",
-			student.ID,
-			student.Name,
-		)
-		result = append(result, msg)
-		studentRows = append(studentRows, row)
-	}
-
 	if len(students) == 0 {
-		menu.Inline(
-			menu.Row(mainMenuBtn),
-		)
+		menu.Inline(menu.Row(menu.Data("Back to main menu", "main_menu")))
 		return "You don't have any students yet.", menu
 	}
-	studentRows = append(studentRows, menu.Row(mainMenuBtn))
 
-	response := []string{"Here are your students\n"}
-	response = append(response, result...)
-	message := strings.Join(response, "\n")
-
-	menu.Inline(
-		studentRows...,
-	)
-
-	return message, menu
+	start, end, page := studentPageBounds(len(students), page, studentListPageSize)
+	pageCount := (len(students) + studentListPageSize - 1) / studentListPageSize
+	rows := make([]tele.Row, 0, end-start+2)
+	messages := make([]string, 0, end-start)
+	for _, student := range students[start:end] {
+		rows = append(rows, menu.Row(menu.Data(
+			studentButtonLabel(student.Name),
+			"student_homework",
+			strconv.FormatInt(student.ID, 10),
+		)))
+		messages = append(messages, fmt.Sprintf(
+			"Student ID: %d\nStudent name: %s",
+			student.ID,
+			student.Name,
+		))
+	}
+	rows = append(rows, addStudentPageNavigation(menu, page, pageCount, "students_homework_page")...)
+	rows = append(rows, menu.Row(menu.Data("Back to main menu", "main_menu")))
+	menu.Inline(rows...)
+	return fmt.Sprintf("Here are your students (page %d/%d)\n\n%s", page+1, pageCount, strings.Join(messages, "\n\n")), menu
 }
