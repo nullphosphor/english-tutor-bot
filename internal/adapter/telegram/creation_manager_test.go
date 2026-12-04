@@ -215,3 +215,21 @@ func TestStudentInviteCreationManager(t *testing.T) {
 		t.Fatal("manager must be inactive after Finish")
 	}
 }
+
+func TestDialogStateStoreExpiresAbandonedState(t *testing.T) {
+	store := newDialogStateStore[string]()
+	store.start(100, "in progress")
+
+	store.mu.Lock()
+	entry := store.states[100]
+	entry.lastActivity = time.Now().Add(-dialogStateTTL - time.Second)
+	store.states[100] = entry
+	store.mu.Unlock()
+
+	if _, err := store.get(100); !errors.Is(err, ErrDialogNotFound) {
+		t.Fatalf("get expired dialog error = %v, want %v", err, ErrDialogNotFound)
+	}
+	if store.active(100) {
+		t.Fatal("expired dialog must not remain active")
+	}
+}
