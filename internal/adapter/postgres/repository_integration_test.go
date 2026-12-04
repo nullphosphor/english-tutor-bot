@@ -833,3 +833,87 @@ func TestApplicationWorkflowWithPostgreSQL(t *testing.T) {
 		t.Fatalf("student homeworks = %+v, want homework ID %d", studentHomeworks, homework.ID)
 	}
 }
+
+
+func TestLessonRepositoryDueRemindersTrackRecipientsIndependently(t *testing.T) {
+	pool := newIntegrationPool(t)
+	ctx := testContext(t)
+	studentRepo := postgres.NewStudentRepository(pool)
+	lessonRepo := postgres.NewLessonRepository(pool)
+	student := mustCreateStudent(t, ctx, studentRepo, 23001, "Reminder Student")
+	now := time.Date(2027, time.April, 2, 10, 0, 0, 0, time.UTC)
+
+	lesson24Hours := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(12*time.Hour))
+	lesson1Hour := mustCreateLesson(t, ctx, lessonRepo, student.ID, now.Add(30*time.Minute))
+
+	reminders, err := lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() error = %v", err)
+	}
+	if len(reminders) != 2 {
+		t.Fatalf("GetDueReminders() returned %d reminders, want 2", len(reminders))
+	}
+	byLesson := make(map[int64]domain.LessonReminder, len(reminders))
+	for _, reminder := range reminders {
+		byLesson[reminder.LessonID] = reminder
+	}
+	if byLesson[lesson24Hours.ID].Type != domain.LessonReminder24Hours {
+		t.Fatalf("24-hour lesson reminder = %+v", byLesson[lesson24Hours.ID])
+	}
+	if byLesson[lesson1Hour.ID].Type != domain.LessonReminder1Hour {
+		t.Fatalf("1-hour lesson reminder = %+v", byLesson[lesson1Hour.ID])
+	}
+
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson24Hours.ID, domain.LessonReminder24Hours,
+		domain.LessonReminderStudent, now,
+	); err != nil {
+		t.Fatalf("mark 24-hour student reminder: %v", err)
+	}
+	reminders, err = lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after student delivery error = %v", err)
+	}
+	byLesson = make(map[int64]domain.LessonReminder, len(reminders))
+	for _, reminder := range reminders {
+		byLesson[reminder.LessonID] = reminder
+	}
+	partial := byLesson[lesson24Hours.ID]
+	if !partial.StudentSent || partial.TutorSent {
+		t.Fatalf("recipient delivery flags = student:%t tutor:%t, want true/false", partial.StudentSent, partial.TutorSent)
+	}
+
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson24Hours.ID, domain.LessonReminder24Hours,
+		domain.LessonReminderTutor, now,
+	); err != nil {
+		t.Fatalf("mark 24-hour tutor reminder: %v", err)
+	}
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson24Hours.ID, domain.LessonReminder24Hours,
+		domain.LessonReminderTutor, now,
+	); !errors.Is(err, domain.ErrConflict) {
+		t.Fatalf("duplicate reminder mark error = %v, want %v", err, domain.ErrConflict)
+	}
+
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson1Hour.ID, domain.LessonReminder1Hour,
+		domain.LessonReminderStudent, now,
+	); err != nil {
+		t.Fatalf("mark 1-hour student reminder: %v", err)
+	}
+	if err := lessonRepo.MarkReminderSent(
+		ctx, lesson1Hour.ID, domain.LessonReminder1Hour,
+		domain.LessonReminderTutor, now,
+	); err != nil {
+		t.Fatalf("mark 1-hour tutor reminder: %v", err)
+	}
+
+	reminders, err = lessonRepo.GetDueReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueReminders() after all deliveries error = %v", err)
+	}
+	if len(reminders) != 0 {
+		t.Fatalf("GetDueReminders() after all deliveries = %+v, want no pending reminders", reminders)
+	}
+}
