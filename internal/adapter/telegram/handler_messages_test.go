@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/config"
 	"github.com/nullphosphor/english-tutor-bot/internal/domain"
@@ -215,5 +216,65 @@ func TestBuildAdminHomeworkEditMenu(t *testing.T) {
 	}
 	if menu == nil {
 		t.Fatal("buildAdminHomeworkEditMenu() returned a nil menu")
+	}
+}
+
+func TestHomeworkMessagesArePaginatedBeforeTelegramLimit(t *testing.T) {
+	cfg := testTelegramConfig()
+	homeworks := make([]domain.Homework, 10)
+	for i := range homeworks {
+		homeworks[i] = domain.Homework{
+			ID:          int64(i + 1),
+			StudentID:   42,
+			Version:     1,
+			Title:       "Assignment " + string(rune('A'+i)),
+			Description: strings.Repeat("x", 3500),
+			Status:      domain.HomeworkStatusPending,
+		}
+	}
+
+	pages := splitHomeworkPages(cfg, homeworks)
+	if len(pages) != len(homeworks) {
+		t.Fatalf("splitHomeworkPages() returned %d pages, want %d", len(pages), len(homeworks))
+	}
+
+	for page, homework := range homeworks {
+		studentMessage, studentMenu := buildStudentHomeworkMessageAtPage(
+			cfg, homeworks, page, "Back", "main_menu",
+		)
+		if got := utf8.RuneCountInString(studentMessage); got > 4096 {
+			t.Errorf("student page %d has %d runes, Telegram limit is 4096", page, got)
+		}
+		if !strings.Contains(studentMessage, homework.Title) {
+			t.Errorf("student page %d does not contain %q", page, homework.Title)
+		}
+		if studentMenu == nil {
+			t.Errorf("student page %d returned a nil menu", page)
+		}
+
+		adminMessage, adminMenu := buildAdminStudentHomeworkMessageAtPage(cfg, homeworks, page)
+		if got := utf8.RuneCountInString(adminMessage); got > 4096 {
+			t.Errorf("admin page %d has %d runes, Telegram limit is 4096", page, got)
+		}
+		if !strings.Contains(adminMessage, homework.Title) {
+			t.Errorf("admin page %d does not contain %q", page, homework.Title)
+		}
+		if adminMenu == nil {
+			t.Errorf("admin page %d returned a nil menu", page)
+		}
+	}
+}
+
+func TestHomeworkPageOutOfRangeFallsBackToFirstPage(t *testing.T) {
+	cfg := testTelegramConfig()
+	homeworks := []domain.Homework{
+		{ID: 1, StudentID: 42, Title: "First", Description: "First assignment"},
+		{ID: 2, StudentID: 42, Title: "Second", Description: "Second assignment"},
+	}
+
+	first, _ := buildStudentHomeworkMessageAtPage(cfg, homeworks, 0, "Back", "main_menu")
+	outOfRange, _ := buildStudentHomeworkMessageAtPage(cfg, homeworks, 99, "Back", "main_menu")
+	if outOfRange != first {
+		t.Fatalf("out-of-range page should fall back to first page")
 	}
 }
