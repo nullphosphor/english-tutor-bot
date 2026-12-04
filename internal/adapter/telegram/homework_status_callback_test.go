@@ -588,3 +588,67 @@ func TestCallbackHandlerAdminReviewRaceConflictRefreshesList(t *testing.T) {
 		t.Errorf("race-conflict response = %q, want refreshed reviewed homework", message)
 	}
 }
+
+
+func TestCallbackHandlerHomeworkPagination(t *testing.T) {
+	homeworks := []domain.Homework{
+		{ID: 1, StudentID: 12, Version: 1, Title: "Unit 1", Description: strings.Repeat("A", 3500), Status: domain.HomeworkStatusPending},
+		{ID: 2, StudentID: 12, Version: 1, Title: "Unit 2", Description: strings.Repeat("B", 3500), Status: domain.HomeworkStatusPending},
+		{ID: 3, StudentID: 12, Version: 1, Title: "Unit 3", Description: strings.Repeat("C", 3500), Status: domain.HomeworkStatusPending},
+	}
+
+	t.Run("student page", func(t *testing.T) {
+		repository := newHomeworkStatusCallbackRepository(homeworks[0])
+		repository.homeworks = homeworks
+		bot, calls := newTelegramTestBot(t)
+		registerCallbackHandlerWithAllDependenciesForTest(
+			bot, nil, nil,
+			activeStudentServiceForCallbackFlowTest(200, 12),
+			nil, nil, nil, service.NewHomeworkService(repository),
+			callbackConfigForTest(), 100,
+		)
+
+		if err := triggerCallbackForTest(t, bot, newCallbackUpdate(200, "Alice", "homework_page|2")); err != nil {
+			t.Fatalf("student pagination callback returned error: %v", err)
+		}
+		got := calls()
+		if len(got) != 2 || got[1].method != "editMessageText" {
+			t.Fatalf("Telegram API calls = %#v, want callback answer and edited page", got)
+		}
+		message := sentText(t, got[1])
+		if !strings.Contains(message, "page 2 of 3") || !strings.Contains(message, "Title: Unit 2") {
+			t.Errorf("student page 2 = %q, want Unit 2 and page indicator", message[:min(len(message), 120)])
+		}
+		if gotLength := telegramTextLength(message); gotLength > 4096 {
+			t.Errorf("student page length = %d, want <= 4096 UTF-16 units", gotLength)
+		}
+		if repository.getHomeworksCalls != 1 || repository.gotStudentID != 12 {
+			t.Errorf("homework list calls=%d studentID=%d, want 1 and 12", repository.getHomeworksCalls, repository.gotStudentID)
+		}
+	})
+
+	t.Run("admin page", func(t *testing.T) {
+		repository := newHomeworkStatusCallbackRepository(homeworks[0])
+		repository.homeworks = homeworks
+		bot, calls := newTelegramTestBot(t)
+		registerCallbackHandlerWithAllDependenciesForTest(
+			bot, nil, nil, nil, nil, nil, nil,
+			service.NewHomeworkService(repository), callbackConfigForTest(), 100,
+		)
+
+		if err := triggerCallbackForTest(t, bot, newCallbackUpdate(100, "Teacher", "admin_homework_page|12|2")); err != nil {
+			t.Fatalf("admin pagination callback returned error: %v", err)
+		}
+		got := calls()
+		if len(got) != 2 || got[1].method != "editMessageText" {
+			t.Fatalf("Telegram API calls = %#v, want callback answer and edited page", got)
+		}
+		message := sentText(t, got[1])
+		if !strings.Contains(message, "page 2 of 3") || !strings.Contains(message, "Title: Unit 2") {
+			t.Errorf("admin page 2 = %q, want Unit 2 and page indicator", message[:min(len(message), 120)])
+		}
+		if gotLength := telegramTextLength(message); gotLength > 4096 {
+			t.Errorf("admin page length = %d, want <= 4096 UTF-16 units", gotLength)
+		}
+	})
+}
