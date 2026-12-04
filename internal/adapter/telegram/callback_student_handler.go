@@ -186,5 +186,4 @@ func (b *Bot) handleStudentCallback(
 			default:
 				return c.Send("Unknown operation")
 			}
-	return nil
 }

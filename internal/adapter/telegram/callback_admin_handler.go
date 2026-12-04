@@ -1186,5 +1186,4 @@ func (b *Bot) handleAdminCallback(
 			default:
 				return c.Send("Unknown operation")
 			}
-	return nil
 }
