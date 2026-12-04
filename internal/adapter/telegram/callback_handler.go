@@ -508,23 +508,7 @@ func (b *Bot) CallbackHandler(
 
 				return c.Edit("Student invitation creation was cancelled.")
 			case "today_lessons":
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return editTodayLessons(ctx, c, lessonService, cfg)
 			case "main_menu":
 				firstName := c.Callback().Sender.FirstName
 				if firstName == "" {
@@ -852,23 +836,7 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson start: %w", err)
 				}
 
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return editTodayLessons(ctx, c, lessonService, cfg)
 			case "finish_confirm":
 				menu := &tele.ReplyMarkup{}
 				idLesson, err := strconv.ParseInt(callbackPayload, 10, 64)
@@ -896,23 +864,7 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson finish: %w", err)
 				}
 
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_confirm":
 				menu := &tele.ReplyMarkup{}
 
@@ -951,51 +903,11 @@ func (b *Bot) CallbackHandler(
 					return fmt.Errorf("lesson cancel: %w", err)
 				}
 
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				if len(lessons) == 0 {
-					return c.Edit("Enjoy your day off! :) You don't have any lessons today", menu)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return editTodayLessons(ctx, c, lessonService, cfg)
 			case "cancel_no":
 				menu := &tele.ReplyMarkup{}
 
-				in := time.Now().In(cfg.TimeZone)
-				year, month, day := in.Year(), in.Month(), in.Day()
-				today := time.Date(year, month, day, 0, 0, 0, 0, cfg.TimeZone)
-				tomorrow := today.AddDate(0, 0, 1)
-
-				lessons, err := lessonService.GetLessonsByPeriod(
-					ctx,
-					today,
-					tomorrow,
-				)
-				if err != nil {
-					return fmt.Errorf("get lessons: %w", err)
-				}
-
-				if len(lessons) == 0 {
-					return c.Edit("Enjoy your day off! :) You don't have any lessons today", menu)
-				}
-
-				msg, menu := buildLessonsMessage(lessons, cfg)
-
-				return c.Edit(msg, menu)
+				return editTodayLessons(ctx, c, lessonService, cfg)
 			case "student_invite_approve":
 				menu := &tele.ReplyMarkup{}
 				idInvite, err := strconv.ParseInt(callbackPayload, 10, 64)
@@ -1173,7 +1085,7 @@ func (b *Bot) CallbackHandler(
 
 			switch button {
 			case "my_lesson":
-				now := time.Now().In(cfg.TimeZone)
+				now := time.Now().In(timeZone(cfg))
 
 				countLessons, err := lessonService.CountStudentLessons(
 					ctx,
