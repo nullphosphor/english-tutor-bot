@@ -26,6 +26,7 @@ func (b *Bot) HelpHandler(
 					"/reschedule_lesson <ID> <DD-MM-YYYY HH:MM> — move a lesson\n"+
 					"/rename_student <ID> <new name> — rename a student\n"+
 					"/stats — view tutor statistics\n"+
+					"/review_homework <ID> <feedback> — review a submitted assignment with written feedback\n"+
 					"/cancel — cancel an active creation dialog\n\n"+
 					"Use the inline menu for student management, homework review, and registration requests.",
 			)

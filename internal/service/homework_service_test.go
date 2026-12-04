@@ -102,6 +102,20 @@ func (r *homeworkRepositoryStub) ReviewHomework(_ context.Context, homeworkID, v
 	return r.homework, nil
 }
 
+func (r *homeworkRepositoryStub) ReviewHomeworkWithFeedback(
+	ctx context.Context,
+	homeworkID, version int64,
+	feedback string,
+) (domain.Homework, error) {
+	homework, err := r.ReviewHomework(ctx, homeworkID, version)
+	if err != nil {
+		return domain.Homework{}, err
+	}
+	homework.ReviewFeedback = feedback
+	r.homework.ReviewFeedback = feedback
+	return homework, nil
+}
+
 func (r *homeworkRepositoryStub) UpdateHomework(_ context.Context, homework domain.Homework) (domain.Homework, error) {
 	r.updateCalls++
 	r.lastHomework = homework
@@ -385,5 +399,51 @@ func TestHomeworkServiceSubmitHomeworkWithText(t *testing.T) {
 		if repository.submitCalls != before {
 			t.Error("repository called for invalid written submission")
 		}
+	}
+}
+
+
+func TestHomeworkServiceReviewHomeworkWithFeedback(t *testing.T) {
+	repository := &homeworkRepositoryStub{
+		homework: domain.Homework{
+			ID: 7, StudentID: 42, Version: 3, Status: domain.HomeworkStatusSubmitted,
+		},
+	}
+	homeworkService := NewHomeworkService(repository)
+
+	reviewed, err := homeworkService.ReviewHomeworkWithFeedback(
+		context.Background(), 7, 3, "  Great work. Review the third answer once more.  ",
+	)
+	if err != nil {
+		t.Fatalf("ReviewHomeworkWithFeedback() error = %v", err)
+	}
+	const want = "Great work. Review the third answer once more."
+	if reviewed.ReviewFeedback != want || repository.homework.ReviewFeedback != want {
+		t.Fatalf("review feedback = %q, stored = %q, want %q",
+			reviewed.ReviewFeedback, repository.homework.ReviewFeedback, want)
+	}
+	if reviewed.Status != domain.HomeworkStatusReviewed || reviewed.ReviewedAt == nil || reviewed.Version != 4 {
+		t.Fatalf("reviewed homework = %+v, unexpected state", reviewed)
+	}
+
+	before := repository.reviewCalls
+	for _, test := range []struct {
+		homeworkID int64
+		version int64
+		feedback string
+	}{
+		{0, 3, "feedback"},
+		{7, 0, "feedback"},
+		{7, 3, strings.Repeat("x", 2001)},
+	} {
+		if _, err := homeworkService.ReviewHomeworkWithFeedback(
+			context.Background(), test.homeworkID, test.version, test.feedback,
+		); !errors.Is(err, domain.ErrInvalidArgument) {
+			t.Errorf("ReviewHomeworkWithFeedback(%d, %d) error = %v, want %v",
+				test.homeworkID, test.version, err, domain.ErrInvalidArgument)
+		}
+	}
+	if repository.reviewCalls != before {
+		t.Fatal("repository called for invalid review feedback")
 	}
 }

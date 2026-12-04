@@ -20,6 +20,14 @@ func NewHomeworkService(
 	}
 }
 
+type homeworkReviewFeedbackRepository interface {
+	ReviewHomeworkWithFeedback(
+		ctx context.Context,
+		homeworkID, version int64,
+		feedback string,
+	) (domain.Homework, error)
+}
+
 type HomeworkRepository interface {
 	CreateHomework(
 		ctx context.Context,
@@ -163,6 +171,31 @@ func (w *HomeworkService) ReviewHomework(
 	homework, err := w.homeworkRepository.ReviewHomework(ctx, homeworkID, version)
 	if err != nil {
 		return domain.Homework{}, fmt.Errorf("review homework from service: %w", err)
+	}
+	return homework, nil
+}
+
+func (w *HomeworkService) ReviewHomeworkWithFeedback(
+	ctx context.Context,
+	homeworkID, version int64,
+	feedback string,
+) (domain.Homework, error) {
+	if homeworkID <= 0 || version <= 0 {
+		return domain.Homework{}, domain.ErrInvalidArgument
+	}
+
+	feedback = strings.TrimSpace(feedback)
+	if length := len([]rune(feedback)); length > 2000 {
+		return domain.Homework{}, domain.ErrInvalidArgument
+	}
+
+	repository, ok := w.homeworkRepository.(homeworkReviewFeedbackRepository)
+	if !ok {
+		return domain.Homework{}, fmt.Errorf("homework repository does not support tutor feedback")
+	}
+	homework, err := repository.ReviewHomeworkWithFeedback(ctx, homeworkID, version, feedback)
+	if err != nil {
+		return domain.Homework{}, fmt.Errorf("review homework with feedback: %w", err)
 	}
 	return homework, nil
 }

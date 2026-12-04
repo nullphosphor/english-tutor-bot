@@ -127,6 +127,7 @@ type startInviteRepositoryStub struct {
 	requestErr    error
 	requestedHash string
 	requestedBy   int64
+	pendingInvites []domain.StudentInvite
 }
 
 func (s *startInviteRepositoryStub) CreateInvite(_ context.Context, invite domain.StudentInvite) (domain.StudentInvite, error) {
@@ -140,7 +141,7 @@ func (s *startInviteRepositoryStub) RequestRegistration(_ context.Context, token
 }
 
 func (s *startInviteRepositoryStub) GetPendingInvites(context.Context) ([]domain.StudentInvite, error) {
-	return nil, nil
+	return s.pendingInvites, nil
 }
 
 func (s *startInviteRepositoryStub) ApproveInvite(context.Context, int64) (domain.Student, error) {
@@ -339,4 +340,54 @@ func TestTodayLessonsHandlerRejectsNonAdmin(t *testing.T) {
 	if text := sentText(t, got[0]); text != want {
 		t.Fatalf("/today unauthorized response = %q, want %q", text, want)
 	}
+}
+
+
+func TestStartHandlerShowsExistingPendingRegistration(t *testing.T) {
+	const adminID int64 = 100
+	const studentTelegramID int64 = 204
+	requesterID := studentTelegramID
+
+	t.Run("without invite payload", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		inviteRepo := &startInviteRepositoryStub{
+			pendingInvites: []domain.StudentInvite{{
+				ID: 88,
+				RequesterTelegramID: &requesterID,
+				Status: domain.StudentInviteStatusPending,
+			}},
+		}
+		studentService := service.NewStudentService(startStudentRepositoryStub{err: domain.ErrNotFound})
+		bot.StartHandler(context.Background(), studentService, service.NewStudentInviteService(inviteRepo), adminID)
+
+		if err := bot.Trigger("/start", tele.NewContext(bot.Bot, newStartUpdate(studentTelegramID, "New", ""))); err != nil {
+			t.Fatalf("trigger /start: %v", err)
+		}
+		got := calls()
+		if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "awaiting tutor approval") {
+			t.Fatalf("pending registration response = %#v", got)
+		}
+	})
+
+	t.Run("with an already-used invite link", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		inviteRepo := &startInviteRepositoryStub{
+			requestErr: domain.ErrInviteUnavailable,
+			pendingInvites: []domain.StudentInvite{{
+				ID: 88,
+				RequesterTelegramID: &requesterID,
+				Status: domain.StudentInviteStatusPending,
+			}},
+		}
+		studentService := service.NewStudentService(startStudentRepositoryStub{err: domain.ErrNotFound})
+		bot.StartHandler(context.Background(), studentService, service.NewStudentInviteService(inviteRepo), adminID)
+
+		if err := bot.Trigger("/start", tele.NewContext(bot.Bot, newStartUpdate(studentTelegramID, "New", "used-invite-token"))); err != nil {
+			t.Fatalf("trigger /start with used invite: %v", err)
+		}
+		got := calls()
+		if len(got) != 1 || !strings.Contains(sentText(t, got[0]), "awaiting tutor approval") {
+			t.Fatalf("repeated invite response = %#v", got)
+		}
+	})
 }

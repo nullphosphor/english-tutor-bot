@@ -1,6 +1,7 @@
 package telegram
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -444,5 +445,43 @@ func TestBuildHomeworkSubmissionMessage(t *testing.T) {
 	message, _ = buildHomeworkSubmissionMessage(homework)
 	if !strings.Contains(message, "No written answer was provided") {
 		t.Errorf("empty answer message = %q", message)
+	}
+}
+
+
+func TestBuildHomeworkFeedbackMessage(t *testing.T) {
+	homework := domain.Homework{
+		ID: 19,
+		Title: "Unit 7",
+		ReviewFeedback: "Good answer. Pay attention to irregular verbs.",
+	}
+	message, menu := buildHomeworkFeedbackMessage(homework)
+	for _, want := range []string{"Tutor feedback for: Unit 7", homework.ReviewFeedback} {
+		if !strings.Contains(message, want) {
+			t.Errorf("feedback message = %q, want it to contain %q", message, want)
+		}
+	}
+	if menu == nil {
+		t.Fatal("feedback message menu is nil")
+	}
+}
+
+
+func TestStudentHomeworkListAddsFeedbackButtonForReviewedHomework(t *testing.T) {
+	homework := []domain.Homework{{
+		ID: 88,
+		Version: 4,
+		Title: "Unit 8",
+		Description: "Complete the exercises",
+		Status: domain.HomeworkStatusReviewed,
+		ReviewFeedback: "Good work.",
+	}}
+	_, menu := buildStudentHomeworkMessage(testTelegramConfig(), homework, "Back", "main_menu")
+	encoded, err := json.Marshal(menu)
+	if err != nil {
+		t.Fatalf("marshal homework menu: %v", err)
+	}
+	if !strings.Contains(string(encoded), "homework_view_feedback") {
+		t.Fatalf("reviewed homework menu does not include feedback button: %s", encoded)
 	}
 }

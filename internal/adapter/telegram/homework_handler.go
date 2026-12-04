@@ -153,12 +153,14 @@ func buildStudentHomeworkMessageAtPage(
 	rows := make([]tele.Row, 0, len(current)+2)
 	for _, hw := range current {
 		messages = append(messages, buildHomeworkDetails(cfg, hw))
+		homeworkID := strconv.FormatInt(hw.ID, 10)
 		if hw.Status == "" || hw.Status == domain.HomeworkStatusPending {
-			homeworkID := strconv.FormatInt(hw.ID, 10)
 			rows = append(rows, menu.Row(
 				menu.Data("Write answer", "homework_submit_text", homeworkID),
 				menu.Data("Mark completed", "homework_submit", homeworkID, strconv.FormatInt(hw.Version, 10)),
 			))
+		} else if hw.Status == domain.HomeworkStatusReviewed && strings.TrimSpace(hw.ReviewFeedback) != "" {
+			rows = append(rows, menu.Row(menu.Data("View tutor feedback", "homework_view_feedback", homeworkID)))
 		}
 	}
 	rows = append(rows, addHomeworkPageNavigation(menu, page, len(pages), "homework_page")...)
@@ -258,5 +260,15 @@ func buildHomeworkSubmissionMessage(homework domain.Homework) (string, *tele.Rep
 		"Student's answer\n\nHomework: %s\n\n%s",
 		homework.Title,
 		answer,
+	), menu
+}
+
+func buildHomeworkFeedbackMessage(homework domain.Homework) (string, *tele.ReplyMarkup) {
+	menu := &tele.ReplyMarkup{}
+	menu.Inline(menu.Row(menu.Data("Back to my homework", "my_homework")))
+	return fmt.Sprintf(
+		"Tutor feedback for: %s\n\n%s",
+		homework.Title,
+		homework.ReviewFeedback,
 	), menu
 }

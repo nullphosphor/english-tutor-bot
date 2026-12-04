@@ -11,6 +11,23 @@ import (
 	tele "gopkg.in/telebot.v4"
 )
 
+func hasPendingRegistrationForTelegramID(
+	ctx context.Context,
+	inviteService *service.StudentInviteService,
+	telegramID int64,
+) (bool, error) {
+	invites, err := inviteService.GetPendingInvites(ctx)
+	if err != nil {
+		return false, fmt.Errorf("get pending registrations: %w", err)
+	}
+	for _, invite := range invites {
+		if invite.RequesterTelegramID != nil && *invite.RequesterTelegramID == telegramID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func (b *Bot) StartHandler(
 	ctx context.Context,
 	studentService *service.StudentService,
@@ -37,6 +54,13 @@ func (b *Bot) StartHandler(
 		student, err := studentService.GetStudentByTelegramID(ctx, id)
 		if err != nil {
 			if errors.Is(err, domain.ErrNotFound) {
+				pending, pendingErr := hasPendingRegistrationForTelegramID(ctx, studentInviteService, id)
+				if pendingErr != nil {
+					return pendingErr
+				}
+				if pending {
+					return c.Send("Your registration request is awaiting tutor approval. You will receive a message when it has been reviewed.")
+				}
 				payload := c.Message().Payload
 				if payload == "" {
 					return c.Send("Welcome! It seems you are not registered. Please contact the admin to get an invitation link.")
@@ -49,6 +73,13 @@ func (b *Bot) StartHandler(
 				)
 				if errInvite != nil {
 					if errors.Is(errInvite, domain.ErrInviteUnavailable) {
+						pending, pendingErr := hasPendingRegistrationForTelegramID(ctx, studentInviteService, id)
+						if pendingErr != nil {
+							return pendingErr
+						}
+						if pending {
+							return c.Send("Your registration request is already awaiting tutor approval.")
+						}
 						return c.Send("Link invite unavailable. Please contact the admin to get an invitation link.")
 					}
 					return fmt.Errorf("request registration: %w", errInvite)

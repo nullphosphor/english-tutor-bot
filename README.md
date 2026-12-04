@@ -19,17 +19,15 @@ The project provides separate interfaces for tutors and students, with PostgreSQ
 - **Schedule management** — view today's lessons or the upcoming 7 days, start, finish, cancel, and reschedule lessons.
 - **Lesson reminders** — send reminders to both tutor and student around 24 hours and 1 hour before a scheduled lesson.
 - **Homework management** — assign homework, set optional deadlines, edit assignments, and delete pending assignments.
-- **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work.
+- **Homework review** — track pending, submitted, and tutor-reviewed assignments; receive notifications when students submit their work and leave written feedback with `/review_homework`.
 - **Homework deadline reminders** — notify the student and tutor around 24 hours and 1 hour before a deadline; delivery is tracked independently for each recipient.
-- **Homework deadline reminders** — automatically remind students around 24 hours and 1 hour before a pending assignment is due.
 - **Paginated homework lists** — keep long assignment lists within Telegram's message-size limit.
 
 ### Student
 
 - **Registration** — join the bot through an invitation link and wait for tutor approval.
 - **Upcoming lessons** — view scheduled lessons and meeting details in pages, with automatic reminders around 24 hours and 1 hour before each lesson.
-- **Homework and progress** — view assignments and deadlines, send a written answer or mark work complete, and see when the tutor has reviewed it. A progress summary shows lesson and homework totals.
-- **Progress overview** — see lesson history totals and homework completion/review counts.
+- **Homework and progress** — view assignments and deadlines, send a written answer or mark work complete, and see when the tutor has reviewed it. Students can open saved tutor feedback from their homework list. A progress summary shows lesson and homework totals.
 
 ## Tech Stack
 
@@ -226,12 +224,11 @@ The application will load its configuration, initialize the PostgreSQL connectio
 | `/create_homework` | Tutor | Start assigning homework. |
 | `/today` | Tutor | Display today's scheduled lessons. |
 | `/stats` | Tutor | Display student, lesson, and homework statistics. |
+| `/review_homework <homework ID> <feedback>` | Tutor | Review submitted homework and save written feedback for the student. |
 | `/submit_homework <homework ID> <answer>` | Student | Submit a written answer of up to 3500 characters. |
 | `/week` | Tutor | Display lessons scheduled over the next 7 days. |
 | `/reschedule_lesson <lesson ID> <DD-MM-YYYY HH:MM>` | Tutor | Move a scheduled lesson to a new future date and time. |
 | `/rename_student <student ID> <new name>` | Tutor | Change a student's display name. |
-| `/stats` | Tutor | Show a summary of students, lessons, and homework. |
-| `/submit_homework <homework ID> <answer>` | Student | Submit a written answer to an assigned homework task. |
 | `/cancel` | Tutor | Cancel the active lesson, homework, or invitation creation dialog. |
 
 Most other operations are available through inline keyboard menus.
@@ -260,7 +257,7 @@ Lesson dates use the following format:
 DD-MM-YYYY HH:MM
 ```
 
-The configured `TIME_ZONE` is used when interpreting and displaying dates. Meeting URLs must be HTTPS links for the selected platform and cannot exceed 2048 bytes. A scheduled lesson can be rescheduled with `/reschedule_lesson`; only scheduled lessons can be moved. The bot sends lesson and homework deadline reminders to the student and tutor around 24 hours and 1 hour before the relevant time. Reminder delivery is retried after bot downtime while the lesson or deadline is still in the future.
+The configured `TIME_ZONE` is used when interpreting and displaying dates. Meeting URLs must be HTTPS links for the selected platform and cannot exceed 2048 bytes. A scheduled lesson can be rescheduled with `/reschedule_lesson`; only scheduled lessons can be moved. Lesson and homework deadline reminders are retried after bot downtime while the relevant time is still in the future.
 
 Lessons have the following lifecycle statuses:
 
@@ -274,7 +271,7 @@ in_progress
 completed
 ```
 
-A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Pending homework with a deadline also triggers student reminders near 24 hours and 1 hour before it is due. Changing a homework deadline resets its reminder delivery state. Reminder delivery is tracked independently for each recipient; a failed delivery is retried by the worker on its next one-minute poll.
+A scheduled or in-progress lesson can also be cancelled. The bot notifies students when lessons are created, rescheduled, started, cancelled, or completed. It sends reminders to the tutor and active student near 24 hours and 1 hour before the lesson. Pending homework with a deadline also triggers reminders to the student and tutor near 24 hours and 1 hour before it is due. Changing a homework deadline resets its reminder delivery state. Delivery is tracked independently for each recipient; failed sends are retried on the worker's next one-minute poll.
 
 ## Student Registration Workflow
 
@@ -292,8 +289,9 @@ Invitation tokens are stored as SHA-256 hashes rather than as plaintext tokens.
 1. The tutor assigns homework and optionally sets a deadline. The student receives the assignment details immediately.
 2. The student sees the assignment with the `pending` status.
 3. The student can mark the assignment as completed from the homework menu or submit a written answer with `/submit_homework <homework ID> <answer>`; its status changes to `submitted`.
-4. The tutor receives a Telegram notification. For written submissions, the tutor can open the answer from the homework list, then confirm the review.
-5. The status changes to `reviewed`, and the student receives a notification.
+4. The tutor receives a Telegram notification and can open the written answer from the homework list.
+5. The tutor can mark the assignment as reviewed from the list or use `/review_homework <homework ID> <feedback>` to save written feedback (up to 2000 characters).
+6. The status changes to `reviewed`. The student receives the feedback in Telegram and can reopen it from the homework list.
 
 Only the assigned active student can submit homework. Status transitions use optimistic version checks, so repeated or outdated inline-button callbacks cannot submit or review the same assignment twice. Submitted and reviewed assignments can no longer be edited or deleted. Students are notified when homework is assigned, updated, or removed. Pending assignments with deadlines also trigger reminders near 24 hours and 1 hour before they are due.
 

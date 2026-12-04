@@ -367,12 +367,12 @@ func (r *LessonRepository) GetDueReminders(
 				ELSE '24h'
 			END AS reminder_type,
 			CASE
-				WHEN l.date_time <= $1::timestamptz + INTERVAL '1 hour'
+				WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
 					THEN l.reminder_1h_student_sent_at IS NOT NULL
 				ELSE l.reminder_24h_student_sent_at IS NOT NULL
 			END AS student_sent,
 			CASE
-				WHEN l.date_time <= $1::timestamptz + INTERVAL '1 hour'
+				WHEN l.date_time <= $1::timestamptz + INTERVAL '65 minutes'
 					THEN l.reminder_1h_tutor_sent_at IS NOT NULL
 				ELSE l.reminder_24h_tutor_sent_at IS NOT NULL
 			END AS tutor_sent
