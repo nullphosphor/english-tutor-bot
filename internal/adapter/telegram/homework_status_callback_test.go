@@ -594,3 +594,36 @@ func TestCallbackHandlerAdminReviewRaceConflictRefreshesList(t *testing.T) {
 		t.Errorf("race-conflict response = %q, want refreshed reviewed homework", message)
 	}
 }
+
+func TestTutorCanViewWrittenHomeworkAnswer(t *testing.T) {
+	const adminTelegramID int64 = 100
+	const studentID int64 = 42
+	homework := domain.Homework{
+		ID: 77, StudentID: studentID, Version: 3,
+		Title: "Unit 5", Description: "Complete the exercises",
+		SubmissionText: "I went to school yesterday.",
+		Status: domain.HomeworkStatusSubmitted,
+	}
+	repository := newHomeworkStatusCallbackRepository(homework)
+	homeworkService := service.NewHomeworkService(repository)
+	bot, calls := newTelegramTestBot(t)
+	registerCallbackHandlerWithAllDependenciesForTest(
+		bot, nil, nil, nil, nil, nil, nil,
+		homeworkService, callbackConfigForTest(), adminTelegramID,
+	)
+
+	update := newCallbackUpdate(adminTelegramID, "Teacher", "homework_view_answer|77|42|3")
+	if err := triggerCallbackForTest(t, bot, update); err != nil {
+		t.Fatalf("view homework answer callback returned error: %v", err)
+	}
+	got := calls()
+	if len(got) != 2 {
+		t.Fatalf("Telegram API calls = %d, want callback answer and answer view", len(got))
+	}
+	message := sentText(t, got[1])
+	for _, want := range []string{"Student's answer", "Unit 5", homework.SubmissionText} {
+		if !strings.Contains(message, want) {
+			t.Errorf("answer view = %q, want it to contain %q", message, want)
+		}
+	}
+}
