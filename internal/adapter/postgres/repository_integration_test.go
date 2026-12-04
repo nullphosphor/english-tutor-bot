@@ -540,10 +540,19 @@ func TestHomeworkRepositorySubmissionAndReviewLifecycle(t *testing.T) {
 	if _, err := homeworkRepo.SubmitHomework(ctx, homework.ID, otherStudent.ID, homework.Version); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("SubmitHomework() for another student error = %v, want %v", err, domain.ErrConflict)
 	}
-	submitted, err := homeworkRepo.SubmitHomework(ctx, homework.ID, student.ID, homework.Version)
-	if err != nil { t.Fatalf("SubmitHomework() error = %v", err) }
+	const answer = "I completed the exercises: the past tense of go is went."
+	submitted, err := homeworkRepo.SubmitHomeworkWithText(ctx, homework.ID, student.ID, homework.Version, answer)
+	if err != nil { t.Fatalf("SubmitHomeworkWithText() error = %v", err) }
 	if submitted.Status != domain.HomeworkStatusSubmitted || submitted.SubmittedAt == nil || submitted.ReviewedAt != nil || submitted.Version != homework.Version+1 {
 		t.Fatalf("submitted homework = %+v, unexpected state", submitted)
+	}
+	if submitted.SubmissionText != answer {
+		t.Fatalf("SubmissionText = %q, want %q", submitted.SubmissionText, answer)
+	}
+	loaded, err := homeworkRepo.GetHomeworkByID(ctx, homework.ID)
+	if err != nil { t.Fatalf("GetHomeworkByID() after submission: %v", err) }
+	if loaded.SubmissionText != answer {
+		t.Fatalf("loaded SubmissionText = %q, want %q", loaded.SubmissionText, answer)
 	}
 	if _, err := homeworkRepo.SubmitHomework(ctx, homework.ID, student.ID, homework.Version); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("SubmitHomework() repeated/stale error = %v, want %v", err, domain.ErrConflict)
