@@ -577,10 +577,19 @@ func TestHomeworkRepositorySubmissionAndReviewLifecycle(t *testing.T) {
 		t.Fatalf("UpdateHomework() after submission error = %v, want %v", err, domain.ErrConflict)
 	}
 
-	reviewed, err := homeworkRepo.ReviewHomework(ctx, homework.ID, submitted.Version)
-	if err != nil { t.Fatalf("ReviewHomework() error = %v", err) }
+	const feedback = "Good work. Review the irregular verbs in exercise three."
+	reviewed, err := homeworkRepo.ReviewHomeworkWithFeedback(ctx, homework.ID, submitted.Version, feedback)
+	if err != nil { t.Fatalf("ReviewHomeworkWithFeedback() error = %v", err) }
 	if reviewed.Status != domain.HomeworkStatusReviewed || reviewed.SubmittedAt == nil || reviewed.ReviewedAt == nil || reviewed.Version != submitted.Version+1 {
 		t.Fatalf("reviewed homework = %+v, unexpected state", reviewed)
+	}
+	if reviewed.ReviewFeedback != feedback {
+		t.Fatalf("ReviewFeedback = %q, want %q", reviewed.ReviewFeedback, feedback)
+	}
+	loadedAfterReview, err := homeworkRepo.GetHomeworkByID(ctx, homework.ID)
+	if err != nil { t.Fatalf("GetHomeworkByID() after review: %v", err) }
+	if loadedAfterReview.ReviewFeedback != feedback {
+		t.Fatalf("loaded ReviewFeedback = %q, want %q", loadedAfterReview.ReviewFeedback, feedback)
 	}
 	if _, err := homeworkRepo.ReviewHomework(ctx, homework.ID, submitted.Version); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("ReviewHomework() repeated/stale error = %v, want %v", err, domain.ErrConflict)
