@@ -14,9 +14,10 @@ jobs:
     runs-on: ubuntu-latest
     env:
       TEST_DATABASE_URL: "postgres://postgres:postgres@localhost:5432/english_tutor_test?sslmode=disable"
+      ALLOW_DESTRUCTIVE_TEST_DATABASE: "1"
     services:
       postgres:
-        image: postgres:16
+        image: postgres:19.0-bookworm
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
