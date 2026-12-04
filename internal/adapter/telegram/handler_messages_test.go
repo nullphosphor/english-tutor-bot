@@ -383,3 +383,44 @@ func TestStudentUpcomingLessonPagesStayWithinTelegramLimit(t *testing.T) {
 		t.Fatal("student lesson page returned a nil menu")
 	}
 }
+
+func TestBuildStudentProgressMessage(t *testing.T) {
+	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
+	due := now.Add(-time.Hour)
+	homeworks := []domain.Homework{
+		{Status: domain.HomeworkStatusPending, DueAt: &due},
+		{Status: domain.HomeworkStatusPending},
+		{Status: domain.HomeworkStatusSubmitted},
+		{Status: domain.HomeworkStatusReviewed},
+	}
+	message := buildStudentProgressMessage(12, homeworks, now)
+	for _, want := range []string{
+		"Lessons in your record: 12",
+		"Homework assignments: 4",
+		"Waiting to be completed: 2",
+		"Submitted for review: 1",
+		"Reviewed by tutor: 1",
+		"Overdue: 1",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("progress message = %q, want it to contain %q", message, want)
+		}
+	}
+}
+
+func TestBuildTutorStatsMessage(t *testing.T) {
+	message := buildTutorStatsMessage(tutorStats{
+		ActiveStudents: 4, InactiveStudents: 2, PendingInvites: 1,
+		UpcomingLessons: 3, PendingHomework: 5, SubmittedHomework: 2,
+		ReviewedHomework: 7, OverdueHomework: 1,
+	})
+	for _, want := range []string{
+		"Active: 4", "Inactive: 2", "Pending registrations: 1",
+		"Scheduled in the next 7 days: 3", "Pending: 5",
+		"Submitted for review: 2", "Reviewed: 7", "Overdue: 1",
+	} {
+		if !strings.Contains(message, want) {
+			t.Errorf("tutor stats message = %q, want it to contain %q", message, want)
+		}
+	}
+}
