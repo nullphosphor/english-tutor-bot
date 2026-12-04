@@ -488,7 +488,21 @@ func (b *Bot) CallbackHandler(
 				}
 
 				msg, menu := buildAdminStudentHomeworkMessage(cfg, homework)
-
+				return c.Edit(msg, menu)
+			case "admin_homework_page":
+				studentID, err := strconv.ParseInt(callbackPayload, 10, 64)
+				if err != nil || studentID <= 0 {
+					return c.Send("Invalid student ID. Please refresh the homework list.")
+				}
+				page, err := strconv.Atoi(callbackPayload2)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please refresh the homework list.")
+				}
+				homework, err := homeworkService.GetHomeworksByStudentID(ctx, studentID)
+				if err != nil {
+					return fmt.Errorf("get homework by student ID: %w", err)
+				}
+				msg, menu := buildAdminStudentHomeworkMessageAtPage(cfg, homework, page)
 				return c.Edit(msg, menu)
 			case "manage_homework":
 				students, err := studentService.GetStudents(ctx, true)
@@ -1221,16 +1235,24 @@ func (b *Bot) CallbackHandler(
 					callbackPayload, callbackPayload2,
 				)
 			case "my_homework":
-				homeworks, err := homeworkService.GetHomeworksByStudentID(
-					ctx,
-					student.ID,
-				)
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
 				if err != nil {
 					return fmt.Errorf("get homework: %w", err)
 				}
-
 				msg, menu := buildStudentHomeworkMessage(cfg, homeworks, "Back to main menu", "main_menu")
-
+				return c.Edit(msg, menu)
+			case "homework_page":
+				page, err := strconv.Atoi(callbackPayload)
+				if err != nil || page < 0 {
+					return c.Send("Invalid page. Please refresh your homework list.")
+				}
+				homeworks, err := homeworkService.GetHomeworksByStudentID(ctx, student.ID)
+				if err != nil {
+					return fmt.Errorf("get homework: %w", err)
+				}
+				msg, menu := buildStudentHomeworkMessageAtPage(
+					cfg, homeworks, page, "Back to main menu", "main_menu",
+				)
 				return c.Edit(msg, menu)
 			case "main_menu":
 				menu := &tele.ReplyMarkup{}
