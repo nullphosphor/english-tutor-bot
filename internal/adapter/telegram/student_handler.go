@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/nullphosphor/english-tutor-bot/internal/config"
@@ -236,4 +237,32 @@ func buildStudentsHomeworkMessageAtPage(
 	rows = append(rows, menu.Row(menu.Data("Back to main menu", "main_menu")))
 	menu.Inline(rows...)
 	return fmt.Sprintf("Here are your students (page %d/%d)\n\n%s", page+1, pageCount, strings.Join(messages, "\n\n")), menu
+}
+
+func buildStudentProgressMessage(lessonCount int64, homeworks []domain.Homework, now time.Time) string {
+	pending, submitted, reviewed, overdue := 0, 0, 0, 0
+	for _, homework := range homeworks {
+		switch homework.Status {
+		case "", domain.HomeworkStatusPending:
+			pending++
+			if homework.DueAt != nil && homework.DueAt.Before(now) {
+				overdue++
+			}
+		case domain.HomeworkStatusSubmitted:
+			submitted++
+		case domain.HomeworkStatusReviewed:
+			reviewed++
+		}
+	}
+
+	return fmt.Sprintf(
+		"My progress\n\nLessons in your record: %d\n\n"+
+			"Homework assignments: %d\nWaiting to be completed: %d\nSubmitted for review: %d\nReviewed by tutor: %d\nOverdue: %d",
+		lessonCount,
+		len(homeworks),
+		pending,
+		submitted,
+		reviewed,
+		overdue,
+	)
 }
