@@ -235,7 +235,7 @@ func TestCallbackHandlerStudentSubmitsHomeworkAndRejectsRepeatedButton(t *testin
 	}
 
 	// Reusing the original button must not submit or notify twice.
-	if err := triggerCallbackForTest(t, bot, update); err != nil {
+	if err := triggerCallbackForTest(t, bot, newCallbackUpdate(studentTelegramID, "Alice", "homework_submit|"+strconv.FormatInt(homeworkID, 10)+"|"+strconv.FormatInt(initialVersion, 10))); err != nil {
 		t.Fatalf("repeated submission callback returned error: %v", err)
 	}
 	allCalls := calls()
@@ -341,7 +341,7 @@ func TestCallbackHandlerAdminReviewsHomeworkAndRejectsRepeatedButton(t *testing.
 	}
 
 	// Reusing the original button must not review or notify twice.
-	if err := triggerCallbackForTest(t, bot, update); err != nil {
+	if err := triggerCallbackForTest(t, bot, newCallbackUpdate(adminTelegramID, "Teacher", "homework_review|"+strconv.FormatInt(homeworkID, 10)+"|"+strconv.FormatInt(studentID, 10)+"|"+strconv.FormatInt(initialVersion, 10))); err != nil {
 		t.Fatalf("repeated review callback returned error: %v", err)
 	}
 	allCalls := calls()
@@ -368,18 +368,17 @@ func TestCallbackHandlerHomeworkStatusCallbacksRejectInvalidPayloads(t *testing.
 		telegramID int64
 		firstName string
 		payload string
-		student bool
 		wantMessage string
 	}{
 		{
 			name: "submission invalid homework ID",
-			telegramID: 200, firstName: "Alice", student: true,
+			telegramID: 200, firstName: "Alice",
 			payload: "homework_submit|not-a-number|1",
 			wantMessage: "Invalid homework. Please refresh your homework list.",
 		},
 		{
 			name: "submission invalid version",
-			telegramID: 200, firstName: "Alice", student: true,
+			telegramID: 200, firstName: "Alice",
 			payload: "homework_submit|73|0",
 			wantMessage: "This homework button is outdated. Please refresh your homework list.",
 		},
@@ -537,4 +536,55 @@ func TestCallbackHandlerHomeworkStatusMutationErrorsDoNotNotify(t *testing.T) {
 			t.Errorf("Telegram API calls = %#v, want only callback answer and no notification", got)
 		}
 	})
+}
+
+
+func TestCallbackHandlerAdminReviewRaceConflictRefreshesList(t *testing.T) {
+	const (
+		adminTelegramID int64 = 100
+		studentID       int64 = 12
+	)
+
+	submittedAt := time.Date(2026, time.December, 4, 12, 0, 0, 0, time.UTC)
+	reviewedAt := time.Date(2026, time.December, 4, 13, 0, 0, 0, time.UTC)
+	repository := newHomeworkStatusCallbackRepository(domain.Homework{
+		ID: 73, StudentID: studentID, Version: 5,
+		Title: "Unit 7", Description: "Complete exercises 1 to 5",
+		Status: domain.HomeworkStatusSubmitted, SubmittedAt: &submittedAt,
+	})
+	repository.reviewErr = domain.ErrConflict
+	// The read succeeded with the old state, but another request completed the review before the update.
+	repository.homeworks = []domain.Homework{{
+		ID: 73, StudentID: studentID, Version: 6,
+		Title: "Unit 7", Description: "Complete exercises 1 to 5",
+		Status: domain.HomeworkStatusReviewed, SubmittedAt: &submittedAt, ReviewedAt: &reviewedAt,
+	}}
+
+	bot, calls := newTelegramTestBot(t)
+	registerCallbackHandlerWithAllDependenciesForTest(
+		bot, nil, nil,
+		activeStudentServiceForCallbackFlowTest(200, studentID),
+		nil, nil, nil, service.NewHomeworkService(repository),
+		callbackConfigForTest(), adminTelegramID,
+	)
+
+	err := triggerCallbackForTest(
+		t, bot,
+		newCallbackUpdate(adminTelegramID, "Teacher", "homework_review|73|12|5"),
+	)
+	if err != nil {
+		t.Fatalf("review callback returned error: %v", err)
+	}
+	if repository.reviewCalls != 1 || repository.getHomeworksCalls != 1 {
+		t.Errorf("repository calls: review=%d getHomeworks=%d, want 1 each", repository.reviewCalls, repository.getHomeworksCalls)
+	}
+
+	got := calls()
+	if len(got) != 2 || got[1].method != "editMessageText" {
+		t.Fatalf("Telegram API calls = %#v, want callback answer and refreshed list without notification", got)
+	}
+	if message := sentText(t, got[1]); !strings.Contains(message, "already changed or been reviewed") ||
+		!strings.Contains(message, "Status: Reviewed by tutor") {
+		t.Errorf("race-conflict response = %q, want refreshed reviewed homework", message)
+	}
 }
