@@ -18,4 +18,5 @@ type HomeworkReminder struct {
 	DueAt             time.Time
 	Type              HomeworkReminderType
 	StudentSent       bool
+	TutorSent         bool
 }
