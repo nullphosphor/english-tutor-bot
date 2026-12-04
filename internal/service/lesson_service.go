@@ -177,6 +177,7 @@ func (s *LessonService) GetUpcomingStudentLessons(
 func (s *LessonService) transitionLesson(
 	ctx context.Context,
 	id int64,
+	action string,
 	transition func(*domain.Lesson) error,
 ) (domain.Lesson, error) {
 	lesson, err := s.lessonRepository.GetLessonByID(ctx, id)
@@ -184,7 +185,7 @@ func (s *LessonService) transitionLesson(
 		return domain.Lesson{}, fmt.Errorf("get lesson: %w", err)
 	}
 	if err := transition(&lesson); err != nil {
-		return domain.Lesson{}, err
+		return domain.Lesson{}, fmt.Errorf("%s lesson: %w", action, err)
 	}
 	updated, err := s.lessonRepository.UpdateLesson(ctx, lesson)
 	if err != nil {
@@ -194,13 +195,13 @@ func (s *LessonService) transitionLesson(
 }
 
 func (s *LessonService) StartLesson(ctx context.Context, id int64) (domain.Lesson, error) {
-	return s.transitionLesson(ctx, id, (*domain.Lesson).StartLesson)
+	return s.transitionLesson(ctx, id, "start", (*domain.Lesson).StartLesson)
 }
 
 func (s *LessonService) FinishLesson(ctx context.Context, id int64) (domain.Lesson, error) {
-	return s.transitionLesson(ctx, id, (*domain.Lesson).FinishLesson)
+	return s.transitionLesson(ctx, id, "finish", (*domain.Lesson).FinishLesson)
 }
 
 func (s *LessonService) CancelLesson(ctx context.Context, id int64) (domain.Lesson, error) {
-	return s.transitionLesson(ctx, id, (*domain.Lesson).CancelLesson)
+	return s.transitionLesson(ctx, id, "cancel", (*domain.Lesson).CancelLesson)
 }
