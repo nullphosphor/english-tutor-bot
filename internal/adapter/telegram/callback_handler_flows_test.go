@@ -936,15 +936,28 @@ func TestCallbackHandlerAdminLessonConfirmationAndStatusCallbacks(t *testing.T) 
 			bot, calls := newTelegramTestBot(t)
 			const adminID int64 = 100
 			repo := &callbackFlowLessonRepositoryStub{lesson: tt.lesson, getLessonErr: tt.getErr, updateLessonErr: tt.updateErr}
+			var studentService *service.StudentService
+			if tt.callback == "cancel_yes|17" {
+				studentService = activeStudentServiceForCallbackFlowTest(4200, 42)
+			}
 			registerCallbackHandlerWithAllDependenciesForTest(
-				bot, nil, service.NewLessonService(repo), nil, nil, nil, nil, nil, callbackConfigForTest(), adminID,
+				bot, nil, service.NewLessonService(repo), studentService, nil, nil, nil, nil, callbackConfigForTest(), adminID,
 			)
 			if err := triggerCallbackForTest(t, bot, newCallbackUpdate(adminID, "Teacher", tt.callback)); err != nil {
 				t.Fatalf("CallbackHandler returned error: %v", err)
 			}
 			got := calls()
-			if len(got) != 2 { t.Fatalf("Telegram API calls = %d, want 2", len(got)) }
-			if message := sentText(t, got[1]); !strings.Contains(message, tt.wantMessage) {
+			wantCalls := 2
+			responseIndex := 1
+			if tt.callback == "cancel_yes|17" {
+				wantCalls = 3
+				if message := sentText(t, got[1]); !strings.Contains(message, "lesson has been cancelled by your tutor") {
+					t.Errorf("student cancellation notification = %q", message)
+				}
+				responseIndex = 2
+			}
+			if len(got) != wantCalls { t.Fatalf("Telegram API calls = %d, want %d", len(got), wantCalls) }
+			if message := sentText(t, got[responseIndex]); !strings.Contains(message, tt.wantMessage) {
 				t.Errorf("message = %q, want it to contain %q", message, tt.wantMessage)
 			}
 			if tt.getErr == nil && tt.wantMessage == "Enjoy your day off!" && repo.updateLessonCalls != 1 {
