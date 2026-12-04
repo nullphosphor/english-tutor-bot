@@ -134,6 +134,7 @@ func (r *HomeworkRepository) GetHomeworksByStudentID(
 			&homeworkDomain.Version,
 			&homeworkDomain.Title,
 			&homeworkDomain.Description,
+			&homeworkDomain.SubmissionText,
 			&homeworkDomain.DueAt,
 			&homeworkDomain.CreatedAt,
 			&homeworkDomain.Status,
