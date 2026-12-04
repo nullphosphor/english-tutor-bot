@@ -1349,3 +1349,78 @@ func TestCallbackHandlerAdminUnknownOperation(t *testing.T) {
 	if len(got) != 2 { t.Fatalf("Telegram API calls = %d, want 2", len(got)) }
 	if message := sentText(t, got[1]); message != "Unknown operation" { t.Errorf("message = %q, want Unknown operation", message) }
 }
+
+func TestCallbackHandlerHomeworkPagination(t *testing.T) {
+	homeworks := make([]domain.Homework, 10)
+	for i := range homeworks {
+		homeworks[i] = domain.Homework{
+			ID:          int64(i + 1),
+			StudentID:   77,
+			Version:     1,
+			Title:       "Homework " + string(rune('A'+i)),
+			Description: "Complete the assigned exercises",
+			Status:      domain.HomeworkStatusPending,
+		}
+	}
+
+	t.Run("student can open the next page", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		const adminID int64 = 100
+		const studentTelegramID int64 = 300
+		repo := &callbackFlowHomeworkRepositoryStub{homeworks: homeworks}
+		registerCallbackHandlerWithAllDependenciesForTest(
+			bot,
+			nil,
+			nil,
+			activeStudentServiceForCallbackFlowTest(studentTelegramID, 77),
+			nil,
+			nil,
+			nil,
+			service.NewHomeworkService(repo),
+			callbackConfigForTest(),
+			adminID,
+		)
+
+		if err := triggerCallbackForTest(t, bot, newCallbackUpdate(studentTelegramID, "Alice", "homework_page|1")); err != nil {
+			t.Fatalf("CallbackHandler returned error: %v", err)
+		}
+		got := calls()
+		if len(got) != 2 {
+			t.Fatalf("Telegram API calls = %d, want 2", len(got))
+		}
+		message := sentText(t, got[1])
+		if !strings.Contains(message, "Homework I") || strings.Contains(message, "Homework A") {
+			t.Fatalf("second student page has unexpected content: %q", message)
+		}
+	})
+
+	t.Run("admin can open the next student's homework page", func(t *testing.T) {
+		bot, calls := newTelegramTestBot(t)
+		const adminID int64 = 100
+		repo := &callbackFlowHomeworkRepositoryStub{homeworks: homeworks}
+		registerCallbackHandlerWithAllDependenciesForTest(
+			bot,
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+			nil,
+			service.NewHomeworkService(repo),
+			callbackConfigForTest(),
+			adminID,
+		)
+
+		if err := triggerCallbackForTest(t, bot, newCallbackUpdate(adminID, "Teacher", "admin_homework_page|77|1")); err != nil {
+			t.Fatalf("CallbackHandler returned error: %v", err)
+		}
+		got := calls()
+		if len(got) != 2 {
+			t.Fatalf("Telegram API calls = %d, want 2", len(got))
+		}
+		message := sentText(t, got[1])
+		if !strings.Contains(message, "Homework I") || strings.Contains(message, "Homework A") {
+			t.Fatalf("second admin page has unexpected content: %q", message)
+		}
+	})
+}
