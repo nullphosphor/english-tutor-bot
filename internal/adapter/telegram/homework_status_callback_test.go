@@ -627,3 +627,67 @@ func TestTutorCanViewWrittenHomeworkAnswer(t *testing.T) {
 		}
 	}
 }
+
+
+func TestStudentCanViewTutorHomeworkFeedback(t *testing.T) {
+	const studentTelegramID int64 = 200
+	const studentID int64 = 42
+	homework := domain.Homework{
+		ID: 77, StudentID: studentID, Version: 4,
+		Title: "Unit 5",
+		Status: domain.HomeworkStatusReviewed,
+		ReviewFeedback: "Great work. Review irregular verbs.",
+	}
+	repository := newHomeworkStatusCallbackRepository(homework)
+	homeworkService := service.NewHomeworkService(repository)
+	studentService := activeStudentServiceForCallbackFlowTest(studentTelegramID, studentID)
+	bot, calls := newTelegramTestBot(t)
+	registerCallbackHandlerWithAllDependenciesForTest(
+		bot, nil, nil, studentService, nil, nil, nil,
+		homeworkService, callbackConfigForTest(), 100,
+	)
+
+	update := newCallbackUpdate(studentTelegramID, "Alice", "homework_view_feedback|77")
+	if err := triggerCallbackForTest(t, bot, update); err != nil {
+		t.Fatalf("view tutor feedback callback returned error: %v", err)
+	}
+	got := calls()
+	if len(got) != 2 || got[1].method != "editMessageText" {
+		t.Fatalf("Telegram API calls = %#v, want callback answer and feedback view", got)
+	}
+	message := sentText(t, got[1])
+	for _, want := range []string{"Tutor feedback for: Unit 5", homework.ReviewFeedback} {
+		if !strings.Contains(message, want) {
+			t.Errorf("feedback view = %q, want it to contain %q", message, want)
+		}
+	}
+}
+
+func TestStudentCannotViewAnotherStudentsHomeworkFeedback(t *testing.T) {
+	const studentTelegramID int64 = 200
+	const studentID int64 = 42
+	repository := newHomeworkStatusCallbackRepository(domain.Homework{
+		ID: 77, StudentID: 99, Version: 4,
+		Title: "Unit 5", Status: domain.HomeworkStatusReviewed,
+		ReviewFeedback: "Private feedback",
+	})
+	bot, calls := newTelegramTestBot(t)
+	registerCallbackHandlerWithAllDependenciesForTest(
+		bot, nil, nil,
+		activeStudentServiceForCallbackFlowTest(studentTelegramID, studentID),
+		nil, nil, nil,
+		service.NewHomeworkService(repository), callbackConfigForTest(), 100,
+	)
+
+	update := newCallbackUpdate(studentTelegramID, "Alice", "homework_view_feedback|77")
+	if err := triggerCallbackForTest(t, bot, update); err != nil {
+		t.Fatalf("unauthorized feedback callback returned error: %v", err)
+	}
+	got := calls()
+	if len(got) != 2 || !strings.Contains(sentText(t, got[1]), "not available") {
+		t.Fatalf("unexpected Telegram API calls: %#v", got)
+	}
+	if strings.Contains(sentText(t, got[1]), "Private feedback") {
+		t.Fatal("student was shown feedback belonging to another student")
+	}
+}
