@@ -183,6 +183,12 @@ func (s *callbackFlowHomeworkRepositoryStub) SubmitHomework(_ context.Context, _
 	return domain.Homework{}, domain.ErrConflict
 }
 
+func (s *callbackFlowHomeworkRepositoryStub) SubmitHomeworkWithText(
+	ctx context.Context, homeworkID, studentID, version int64, submissionText string,
+) (domain.Homework, error) {
+	return domain.Homework{}, domain.ErrConflict
+}
+
 func (s *callbackFlowHomeworkRepositoryStub) ReviewHomework(_ context.Context, _, _ int64) (domain.Homework, error) {
 	return domain.Homework{}, domain.ErrConflict
 }
