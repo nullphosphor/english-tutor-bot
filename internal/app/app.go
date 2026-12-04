@@ -22,7 +22,10 @@ func Run() error {
 	defer shutdownCancel()
 
 	var wg sync.WaitGroup
-	cfg := config.LoadConfigMust()
+	cfg, err := config.LoadConfig()
+	if err != nil {
+		return fmt.Errorf("load config: %w", err)
+	}
 
 	log.Println("initializing pool")
 	pool, err := postgres.NewPool(
@@ -34,7 +37,7 @@ func Run() error {
 	}
 	defer pool.Close()
 
-	appCtx, appCancel := context.WithCancel(context.Background())
+	appCtx, appCancel := context.WithCancel(shutdownCtx)
 	defer appCancel()
 
 	log.Println("initializing feature lesson")
