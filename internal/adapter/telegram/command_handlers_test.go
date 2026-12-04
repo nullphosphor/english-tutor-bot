@@ -986,3 +986,39 @@ func TestRescheduleLessonHandler(t *testing.T) {
 		}
 	})
 }
+
+func TestWeekLessonsHandlerQueriesSevenDays(t *testing.T) {
+	bot, calls := newTelegramTestBot(t)
+	repository := &commandLessonRepositoryStub{}
+	bot.WeekLessonsHandler(
+		context.Background(),
+		service.NewLessonService(repository),
+		config.Config{TimeZone: time.UTC},
+		commandHandlerAdminID,
+	)
+
+	before := time.Now().UTC()
+	err := bot.Trigger(
+		"/week",
+		tele.NewContext(bot.Bot, newCommandMessageUpdate(commandHandlerAdminID, "/week", "")),
+	)
+	after := time.Now().UTC()
+	if err != nil {
+		t.Fatalf("trigger /week: %v", err)
+	}
+	if repository.getCalls != 1 {
+		t.Fatalf("GetLessonsByPeriod calls = %d, want 1", repository.getCalls)
+	}
+	if repository.to.Sub(repository.from) != 7*24*time.Hour {
+		t.Fatalf("weekly range = %s, want 7 days", repository.to.Sub(repository.from))
+	}
+	if repository.from.Hour() != 0 || repository.from.Minute() != 0 || repository.from.Second() != 0 {
+		t.Fatalf("weekly range does not start at midnight: %v", repository.from)
+	}
+	if repository.from.Before(before.Add(-24*time.Hour)) || repository.from.After(after) {
+		t.Fatalf("weekly range start %v is outside today's UTC date", repository.from)
+	}
+	if len(calls()) != 1 {
+		t.Fatalf("Telegram API calls = %d, want 1", len(calls()))
+	}
+}
