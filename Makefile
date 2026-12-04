@@ -4,7 +4,7 @@ STEPS ?= 1
 
 .PHONY: up start down stop restart ps logs
 .PHONY: migrate-up migrate-down migrate-down-all migrate-version migrate-create
-.PHONY: migrate-up-local migrate-down-local bot-run test vet build check
+.PHONY: migrate-up-local migrate-down-local rollback bot-run test vet build check
 
 # Build the bot image, apply pending migrations, and start PostgreSQL + bot.
 up:
