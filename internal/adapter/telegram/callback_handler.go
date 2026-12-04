@@ -1289,6 +1289,28 @@ func (b *Bot) CallbackHandler(
 				}
 				message, menu := buildStudentLessonsMessageAtPage(countLessons, soonLessons, cfg, page)
 				return c.Edit(message, menu)
+			case "homework_submit_text":
+				homeworkID, err := parseHomeworkCallbackID(callbackPayload, "homework ID")
+				if err != nil {
+					return c.Send("Invalid homework. Please refresh your homework list.")
+				}
+				homework, err := homeworkService.GetHomeworkByID(ctx, homeworkID)
+				if err != nil {
+					if errors.Is(err, domain.ErrNotFound) {
+						return c.Send("Homework not found.")
+					}
+					return fmt.Errorf("get homework for written answer: %w", err)
+				}
+				if homework.StudentID != student.ID {
+					return c.Send("Homework not found.")
+				}
+				if homework.Status != domain.HomeworkStatusPending {
+					return c.Send("This homework has already been submitted or reviewed.")
+				}
+				return c.Send(fmt.Sprintf(
+					"Send your written answer with this command:\n/submit_homework %d <your answer>\n\nYour answer can contain up to 3500 characters.",
+					homework.ID,
+				))
 			case "homework_submit":
 				return b.handleHomeworkSubmission(
 					ctx, c, homeworkService, student, cfg, adminTelegramID,
