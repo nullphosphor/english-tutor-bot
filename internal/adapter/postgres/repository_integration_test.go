@@ -1039,16 +1039,32 @@ func TestHomeworkRepositoryDeadlineReminders(t *testing.T) {
 		t.Fatalf("1-hour reminder = %+v", byHomework[homework1Hour.ID])
 	}
 
-	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework24Hours.ID, domain.HomeworkReminder24Hours, now); err != nil {
-		t.Fatalf("mark 24-hour reminder sent: %v", err)
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework24Hours.ID, domain.HomeworkReminder24Hours, domain.HomeworkReminderStudent, now); err != nil {
+		t.Fatalf("mark 24-hour student reminder sent: %v", err)
 	}
 	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
 	if err != nil {
-		t.Fatalf("GetDueHomeworkReminders() after delivery error = %v", err)
+		t.Fatalf("GetDueHomeworkReminders() after student delivery error = %v", err)
+	}
+	partial := false
+	for _, reminder := range reminders {
+		if reminder.HomeworkID == homework24Hours.ID {
+			partial = reminder.StudentSent && !reminder.TutorSent
+		}
+	}
+	if !partial {
+		t.Fatal("expected reminder to remain pending for tutor after student delivery")
+	}
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework24Hours.ID, domain.HomeworkReminder24Hours, domain.HomeworkReminderTutor, now); err != nil {
+		t.Fatalf("mark 24-hour tutor reminder sent: %v", err)
+	}
+	reminders, err = homeworkRepo.GetDueHomeworkReminders(ctx, now)
+	if err != nil {
+		t.Fatalf("GetDueHomeworkReminders() after both deliveries error = %v", err)
 	}
 	for _, reminder := range reminders {
 		if reminder.HomeworkID == homework24Hours.ID {
-			t.Fatal("sent 24-hour reminder should not be returned again")
+			t.Fatal("fully delivered 24-hour reminder should not be returned again")
 		}
 	}
 
@@ -1093,10 +1109,10 @@ func TestHomeworkRepositoryDeadlineReminders(t *testing.T) {
 		t.Fatal("changing the deadline should make its reminder eligible again")
 	}
 
-	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, now); err != nil {
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, domain.HomeworkReminderStudent, now); err != nil {
 		t.Fatalf("mark 1-hour reminder sent: %v", err)
 	}
-	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, now); !errors.Is(err, domain.ErrConflict) {
+	if err := homeworkRepo.MarkHomeworkReminderSent(ctx, homework1Hour.ID, domain.HomeworkReminder1Hour, domain.HomeworkReminderStudent, now); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("duplicate reminder mark error = %v, want %v", err, domain.ErrConflict)
 	}
 }
